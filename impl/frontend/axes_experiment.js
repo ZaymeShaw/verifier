@@ -124,7 +124,7 @@
     const p = task.progress;
     const names = {submitted:'任务已提交', preparing:'准备模型请求', model_request:'等待模型返回', validating:'校验聚类结果',
       saving:'保存结果', executing_cases:'执行用例', finalizing:'汇总批次', completed:'已完成', failed:'已失败 / 中断', stale:'结果已失效',
-      running:'进行中（阶段未记录）', pending:'等待启动', idle:'尚未开始'};
+      running:'进行中（阶段未记录）', pending:'等待启动', pausing:'暂停中，等待当前案例完成', paused:'已暂停，请回总览页继续', idle:'尚未开始'};
     const elapsed = p ? Math.max(0, (p.finished_at ?? now) - p.started_at) : null;
     const running = task.status === 'running' || task.status === 'pending';
     const done = kind === 'batch' ? task.done : null, total = kind === 'batch' ? task.total : null;
@@ -592,7 +592,7 @@
         editor.disabled = !editorVersion || busy;
         save.disabled = !editorVersion || busy;
         start.disabled = !editorVersion || busy || current?.status === 'running' ||
-          ['running','pending'].includes(current?.batch?.status) || current?.scope_valid === false || snapshotOutdated();
+          ['running','pending','pausing','paused'].includes(current?.batch?.status) || current?.scope_valid === false || snapshotOutdated();
         reload.disabled = busy;
         save.textContent = action === 'save' ? '正在保存…' : '仅保存标准';
         start.textContent = action === 'cluster' ? '正在提交…' : current?.status === 'running' ? '聚类中…' : '保存并重新聚类（LLM）';
@@ -622,9 +622,9 @@
         }
         if (state.scope_valid === false) {
           showFeedback('blocked', '页面数据已更新，请刷新运行结果', state.scope_error + '。下方进度仍会自动查询，不会把新聚类套用到旧案例。');
-        } else if (['running','pending'].includes(state.batch?.status) && state.status !== 'running') {
+        } else if (['running','pending','pausing','paused'].includes(state.batch?.status) && state.status !== 'running') {
           showFeedback('blocked', '业务批次进行中 · ' + state.batch.done + '/' + state.batch.total,
-            '聚类尚未启动。页面会自动更新进度；批次完成后可手动聚类，不会自动调用模型。');
+            '聚类尚未启动。暂停的批次请回总览页继续；批次完成后可手动聚类，不会自动调用模型。');
         } else if (snapshotOutdated()) {
           showFeedback('stale', '批次进度已更新，请刷新运行结果', '任务进度已经更新，但本页案例仍是打开时的快照。请先保存未保存的标准，再点上方“刷新运行结果”，然后按最新数据聚类。');
         } else if (state.status === 'running') {
@@ -653,7 +653,7 @@
           const state = await request('/api/axes_clustering/state', {selections});
           if (stopped || epoch !== readEpoch) {return;}
           accept(state, resetEditor);
-          if (state.status === 'running' || ['pending','running'].includes(state.batch?.status)) {
+          if (state.status === 'running' || ['pending','running','pausing','paused'].includes(state.batch?.status)) {
             timer = setTimeout(() => refresh(), 2500);
           }
         } catch (error) {

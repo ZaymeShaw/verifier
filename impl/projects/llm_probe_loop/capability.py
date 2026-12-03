@@ -59,6 +59,15 @@ def capability_business_trace_selection(ref: str) -> dict[str, Any] | None:
     return dict(value) if isinstance(value, dict) and "source" in value else None
 
 
+def capability_case_outputs_selection(ref: str) -> str:
+    """场景选用的离线交付源登记名（case_outputs.source），未选返回空串。"""
+    if not ref:
+        return ""
+    entry = load_capability_map().get(ref)
+    value = entry.get("case_outputs") if isinstance(entry, dict) else None
+    return str(value.get("source") or "").strip() if isinstance(value, dict) else ""
+
+
 def capability_business_trace(ref: str) -> dict[str, Any] | None:
     """场景选了 trace 源，且启用的轴里有轴的白名单选了 case.trace：返回场景的选用 {source, bindings}，跑业务时据此采集
     （spec/alg/axis_loop.md §8.2）。否则不采集。"""

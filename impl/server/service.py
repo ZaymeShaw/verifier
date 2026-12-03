@@ -340,7 +340,10 @@ def save_capability(data: Dict[str, Any]) -> Any:
     if project in EVAL_AXES_PROJECTS:
         # llm_probe 只校验（返回 None）；llm_probe_loop 另返回不挡保存的警告，页面显示在保存结果里
         checked = _project_module(project, "eval_axes.validate").validate_scenario_entry(entry, owner=name)
-    return {**capability_store.save_capability(project, name, entry), "warnings": list(checked.warnings) if checked else []}
+    saved = capability_store.save_capability(
+        project, name, entry, create_only=data.get("create_only", False), copy_cases_from=data.get("copy_cases_from"),
+    )
+    return {**saved, "warnings": list(checked.warnings) if checked else []}
 
 
 def delete_capability(data: Dict[str, Any]) -> Any:

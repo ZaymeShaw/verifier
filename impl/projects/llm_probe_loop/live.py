@@ -17,6 +17,7 @@ from impl.core.schema import ExecutionTraceEvent, LiveRequest, ProjectSpec
 from impl.projects.llm_probe_loop import from_trace as from_trace_turn
 from impl.projects.llm_probe_loop.capability import (
     capability_business_trace,
+    capability_case_outputs_selection,
     capability_service,
     fresh_delivery_placeholders,
     resolve_capability,
@@ -154,25 +155,46 @@ class LlmProbeLive(RealServiceLive):
         return {**headers, **sent}
 
     def case_provides_output(self, request: Any) -> bool:
-        """带 from_trace 的 case 按 trace 复评：不调业务（spec/alg/trace-replay.md §2）。"""
-        return isinstance(request, dict) and bool(from_trace_turn.trace_id_of(request))
+        """带 from_trace 或场景选用 case_outputs 离线交付源的 case 不调业务接口。"""
+        if not isinstance(request, dict):
+            return False
+        if from_trace_turn.trace_id_of(request):
+            return True
+        ref = str(request.get("capability_ref") or "").strip()
+        return bool(capability_case_outputs_selection(ref))
 
     def deliver_provided(self, request: LiveRequest) -> Any:
-        """按 trace 复评：按 trace id 取回这一轮，拼成与现场同形的运行记录（spec/alg/trace-replay.md §4、§5）。"""
+        """按 trace 复评或从场景选用的 case_outputs 离线交付源按 case_id 取回本轮产出。"""
         payload = request.normalized_request if isinstance(request.normalized_request, dict) else {}
-        got = from_trace_turn.take(payload)
-        failure = str(got.get("failure") or "")
-        if failure:
-            # 与现场非 2xx 同属被测系统调用失败
-            code = failure.removeprefix("HTTP ").strip()
-            raise LiveHTTPStatusError(int(code), None) if failure.startswith("HTTP ") and code.isdigit() else LiveRecordedFailure(failure)
-        if got.get("error"):
-            raise RuntimeError(f"按 trace 复评取不到这一轮：{got['error']}")
-        payload["body"] = from_trace_turn.request_body(got["request"])
-        payload[ASSOCIATION_KEY] = {"from_trace": {"trace_id": from_trace_turn.trace_id_of(payload),
-                                                   "delivered_from": got.get("delivered_from") or ""}}
-        _FROM_TRACE_SNAPSHOT.set(got.get("snapshot"))
-        return [got["delivered"]]
+        if from_trace_turn.trace_id_of(payload):
+            got = from_trace_turn.take(payload)
+            failure = str(got.get("failure") or "")
+            if failure:
+                # 与现场非 2xx 同属被测系统调用失败
+                code = failure.removeprefix("HTTP ").strip()
+                raise LiveHTTPStatusError(int(code), None) if failure.startswith("HTTP ") and code.isdigit() else LiveRecordedFailure(failure)
+            if got.get("error"):
+                raise RuntimeError(f"按 trace 复评取不到这一轮：{got['error']}")
+            payload["body"] = from_trace_turn.request_body(got["request"])
+            payload[ASSOCIATION_KEY] = {"from_trace": {"trace_id": from_trace_turn.trace_id_of(payload),
+                                                       "delivered_from": got.get("delivered_from") or ""}}
+            _FROM_TRACE_SNAPSHOT.set(got.get("snapshot"))
+            return [got["delivered"]]
+        ref = str(payload.get("capability_ref") or "").strip()
+        source_name = capability_case_outputs_selection(ref)
+        if not source_name:
+            raise RuntimeError("deliver_provided 需要 from_trace 或场景选用 case_outputs")
+        resolve_capability(payload)
+        cid = str(request.case_id or payload.get("case_id") or "").strip()
+        if not cid:
+            raise RuntimeError(f"按离线交付源 {source_name} 取数需要非空 case_id")
+        from impl.projects.llm_probe_loop.eval_axes.sources import load_case_outputs_source
+
+        source = load_case_outputs_source(source_name)
+        if cid not in source.cases:
+            raise RuntimeError(f"离线交付源 {source_name} 未登记 case_id={cid!r}")
+        payload[ASSOCIATION_KEY] = {"case_outputs": {"source": source_name, "case_id": cid}}
+        return [source.cases[cid]]
 
     def deliver_real(self, request: Any, transport: LiveTransport) -> LiveTransport:
         payload = request if isinstance(request, dict) else {}
@@ -219,10 +241,14 @@ class LlmProbeLive(RealServiceLive):
     def application_boundary(self, raw_response: Any, extracted_output: Dict[str, Any], request: LiveRequest) -> Dict[str, Any]:
         payload = request.normalized_request if isinstance(request, LiveRequest) else request
         payload = payload if isinstance(payload, dict) else {}
-        recorded = (payload.get(ASSOCIATION_KEY) or {}).get("from_trace") if isinstance(payload.get(ASSOCIATION_KEY), dict) else None
+        assoc = payload.get(ASSOCIATION_KEY) if isinstance(payload.get(ASSOCIATION_KEY), dict) else {}
+        recorded = assoc.get("from_trace")
         if recorded:
             # 交付取自业务 trace 的记录，不是评测方实际收到的
             return {"scope": "trace_record", "streaming": False, "delivered_from": recorded.get("delivered_from") or ""}
+        recorded_outputs = assoc.get("case_outputs")
+        if recorded_outputs:
+            return {"scope": "case_outputs_record", "streaming": False, "source": recorded_outputs.get("source") or ""}
         return application_boundary_for(str(payload.get("response_mode") or "json"))
 
     def project_fields(self, raw_response: Any, extracted_output: Dict[str, Any], request: LiveRequest, application_boundary: Dict[str, Any]) -> Dict[str, Any]:

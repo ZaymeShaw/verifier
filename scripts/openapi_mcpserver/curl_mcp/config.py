@@ -31,7 +31,7 @@ class CurlAuth(Strict):
 
 class Operation(Strict):
     url: str
-    # Required explicitly: null means intentional anonymous access.
+    # Required explicitly: null means no token provider; env-backed auth headers still apply.
     auth: CurlAuth | str | None
     headers: dict[str, str] = Field(default_factory=dict)
     timeout_seconds: float = Field(default=30.0, gt=0, le=300)

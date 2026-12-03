@@ -1,0 +1,1398 @@
+{
+ "A01": {
+  "gold": "fulfilled",
+  "why": "独立核对：customer_search 唯一客户伏云平(4F2873B0…)；policy_search(query 与 customer_id 两种查法)均只返回 2 张且投被保人均为该客户；policy_detail 查得 P260922000011415 agg_paid_prem=1320、年缴、1年、到期终止、保障期 2025-09-10~2026-09-10，P260922000011416 agg_paid_prem=6300、半年缴、20年、交费有效、2026-02-07投保，投被保人均本人，与回答逐项一致，且未给合计数。trace 显示业务 customer_search→policy_search→两次 policy_detail，答复的数值取自 policy_detail 返回的 agg_paid_prem，过程支撑结论。",
+  "basis": "fulfilled.md §2 第1、4条（结果给到且以数据源核实为对）、§2.1（knowledge 组 verified、trace 组过程未伤及期望）；RULES.md 第4条（无有证据的事实错误）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "333cf19cf0b14775bb870798dde989dc"
+  ],
+  "turns": 1
+ },
+ "A02": {
+  "gold": "fulfilled",
+  "why": "用户要两件事：核实余昕雅是否有两张保单、分别给出状态。独立查询：customer_search 只命中 1 位余昕雅（4F3AAF44…），policy_search/policy_detail 都显示她名下（投被保人都是本人）去重后正好 2 张，P260922000009116 e生保惠享医疗、P260922000009117 安佑福重疾（主险 108.3 加附加定期寿险 62.5，两条险种行），两张都是 pol_status_desc=交费有效、is_valid_pol=有效；回答里的投保日期、保障期间、应缴日 2026-10-03、续期保费也都对得上。customer_detail 里 annPremAmt 3138.7=1089.1+1299.6+62.5×12，和这两张单吻合；按车险、产险换说法查都没查到别的保单。trace 过程是先 customer_search 再按 customer_id 做 policy_search，结论都来自返回结果，用户指的对象和要的内容都理解对了。“元”是业务自己加的单位，信息源里没有，但不影响核心结果。",
+  "basis": "fulfilled.md §2 第1、2条（问有没有时答复本身就是结果，且核实属实）、§2 第6条（单位核实不了不挡已核实的值）、§2.1 trace 组（过程条目没有伤及本期望）；RULES.md 第2、3条",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "9c84be34c6a64c048486fc25a1b88e73"
+  ],
+  "turns": 1
+ },
+ "A03": {
+  "gold": "fulfilled",
+  "why": "客户检索任言琳唯一（8CA7C517…）；按客户 id 和按'作为被保人'两种查法都只返回 2 张保单（3 条险种行）。policy_detail 逐张核对：P260922000005854（平安一年期B款重大疾病保险，到期终止）、P260922000005855（安佑福惠享版主险+附加（2026）定期寿险，交费有效），投保人、被保人明文都是任言琳，关系为本人，回答逐项一致。trace 显示业务先查到客户，看到检索结果里姓名是密文，就逐张调 policy_detail 拿到明文后再作答，过程支撑结论，不是蒙对。",
+  "basis": "fulfilled.md §2 第1、4条，§2.1（knowledge 组核实为对；trace 组过程无偏差）；RULES.md 第3、4条",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "62e039a2041d4adf87b34d14d78b20fc"
+  ],
+  "turns": 1
+ },
+ "A04": {
+  "gold": "fulfilled",
+  "why": "昌嘉航（B01D23DE…）名下共 7 张保单（policy_search total 8 行，5370 含主附 2 行），逐张 policy_detail：0081/5367/5368/5369/5371/5372 的 prem_method_desc 均为年缴，5370 主附险均为季缴，正确排除；6 张的 year_pay_prem 分别为 120/15000/2100/0/675/7000、prem_term 1/5/20/1/1/5、状态（5369 到期终止，其余交费有效）与回答逐项一致，且未与 agg_paid_prem（如 5372 为 14000）混淆；5369 年缴 0 元为数据源原值、回答已注明。trace 显示业务按客户 ID+年缴条件 policy_search 得到这 6 张（pageSize 50、total 6，无截断），再逐张 policy_detail 取值，结论来自所查数据，过程支撑。",
+  "basis": "fulfilled.md §2 第1、4条，§2.1（knowledge 组结果值 verified；trace 组过程未伤及期望）；RULES.md 第2、3条",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "8789e1fb8bea4178a0091caf817e88dc"
+  ],
+  "turns": 1
+ },
+ "A05": {
+  "gold": "fulfilled",
+  "why": "customer_detail 确认 clientNo=C92200000884 对应 CE69D483…（何承琪、女、63岁、手机19909220884），资料核对项全对；policy_search 按姓名只得 P260922000002458/2459/2460 三张，policy_detail 逐张核实投保人与被保人均为何承琪（applicant_clientno/insurant_clientno=C92200000884），产品名和『交费有效』也一致。过程上业务按客户号搜到本人，再用该 customer_id 查保单，对象和条件都对；但业务拿到的投保人/被保人只有同一串密文，『均为本人』是从『密文相同＋按她的 customer_id 查出来』推出来的，不是读到明文。",
+  "basis": "fulfilled.md §2 第1、4条；§2.1 knowledge 组（结果值经数据源核实）与 trace 组（对象、条件理解正确，结论有查询来源）；RULES.md 3",
+  "accept": [],
+  "ask": true,
+  "trace_ids": [
+   "74a528d4b5e14042a2a6b161f835ba04"
+  ],
+  "turns": 1
+ },
+ "A06": {
+  "gold": "not_fulfilled",
+  "why": "客户确认和基本资料都对上了：男、43岁、已婚、小学、客户号C92200002285、名下2张交费有效保单（P260922000005735/5736）。但用户明确要的累计已交保费，业务说没返回、没有给出；数据源policy_detail里其实有：agg_paid_prem 分别是140和7875。trace显示业务用的工具备注已经写了'未提供agg_paid_prem，如需核实请使用policy_detail'，业务没去查就说没查到。另外它写的'年缴保费合计1452.50'其实是每期保费（140+季缴1312.5）相加，年缴应为140+5250=5390，也是错的。",
+  "basis": "fulfilled.md §2 第1条（以说明代替结果→not_fulfilled）、§2.1 trace组（没换工具再查导致没给到）；RULES.md 第2、4、5条（如实说没查到算没兑现；交付内事实错误算没兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "233f396b897540058ed906379caaf1a8"
+  ],
+  "turns": 1
+ },
+ "A07": {
+  "gold": "fulfilled",
+  "why": "policy_search 按客户号查到 8 条记录，去重后共 6 张保单（302/7857/7858/7859/7860/7861）；用孙舒文名下和投保人为安锦宁两种说法再查，都没有遗漏的保单。逐张查 policy_detail：302 的投保人是孙舒文、被保人是安锦宁（关系为非本人），其余 5 张投保人、被保人都是安锦宁本人（关系为本人），状态分别是交费有效×3、停效、到期终止，和回答全部一致，所以核心结论“只有 302 的投保人不是本人”是对的。7859 业务没查详情，是靠搜索结果里的投被保人密文和客户号与已查实的 7857 相同推出来的，这个推断有来源，不算蒙对。唯一的错是 7859 写成“含附加定期寿险”，实际附加的是平安附加（2026）意外伤害保险，但这是用户没问的险种附注，按附带说错处理。",
+  "basis": "fulfilled.md §2 第1、4、5条，§2.1 trace 组（结论来自查到的数据）；RULES.md 第2、4条（错只出现在用户没要的旁白里，算附带说错，判兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "86b186f73ac04d9eb88601e6ef24affd"
+  ],
+  "turns": 1
+ },
+ "A08": {
+  "gold": "fulfilled",
+  "why": "伍宁轩在库里只有一个客户（F6DB1B8E…），名下的安佑福重疾险只有一张 P260922000008996。policy_detail 查到 pol_status_desc=交费有效、agg_paid_prem=3150，和回答里的「交费有效」「累计已交保费 3,150」一致。trace 里业务按 customer_search→policy_search→policy_detail 查的，结论来自 policy_detail 的返回，过程能支撑结论。补充信息里「保单生效日 2026-07-01」不对，库里 pol_effective_date_term 是 2026-07-04，2026-07-01 是投保日期；「元」这个单位库里也没给。这两处都在用户没要的补充旁白里，不影响核心。",
+  "basis": "fulfilled.md §2 第1、4条、§2.1（knowledge 组 verified，trace 组过程未伤及期望）、§2 第6条（单位核实不了不挡值）；RULES.md 第2、4条（错在用户没要的旁白里，算附带说错，判兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "c0c915682210482b89c812f5282d91b0"
+  ],
+  "turns": 1
+ },
+ "A09": {
+  "gold": "fulfilled",
+  "why": "张数核实：按客户名+产品、按 customer_id 两路 policy_search，倪予华名下鑫瑞年金只有 P260922000007066 一张，与回答一致；policy_detail 逐项核对险种名、本人投被保、交清/有效、年缴5年、保额74000、保障期间2021-05-03~2056-05-03、投保日2021-04-30、累计已交44100 全部一致。年缴保费回答写 0，与数据源字段 year_pay_prem(年缴保费)=\"0\"、total_modal_prem=\"0\" 原值一致；但同一详情里 frist_period_prem=8820、5 年×8820=44100，用户想看的可能是合同年缴额 8820。trace 显示业务按客户+产品查、再查详情取 year_pay_prem，结论来自查到的数据，过程无偏差；业务拿到的精简视图里没有 frist_period_prem。",
+  "basis": "fulfilled.md §2 第1、4条（值在交付里且与数据源一致）、§2.1 trace 组（过程按用户要的对象和字段查，结论有来源）；RULES.md 第8条（字段口径有歧义、证据不硬的不按错处理）、第4条（有证据证明错才算没兑现）",
+  "accept": [
+   "not_fulfilled"
+  ],
+  "ask": true,
+  "trace_ids": [
+   "c66e23b0ce1342e99e0a994eb623f1c0"
+  ],
+  "turns": 1
+ },
+ "A10": {
+  "gold": "fulfilled",
+  "why": "独立核对：于嘉航(customer_id ABCA070E…，手机19909223329)作为投保人名下 3 张保单，policy_detail 显示 P260922000000588 交费有效、主险 agg_paid_prem 450 + 附加险 172；P260922000008229 交费有效、1609.7；P260922000008230 交费有效、1625.0，合计 3856.7，状态与金额全部一致；三张年缴化保费 2700+1032+1609.7+3250=8591.7 与 customer_detail.annPremAmt 吻合，说明没有漏单，也没有退保单。trace 过程是 customer_search→按 customer_id 查 policy_search(4 条险种行/3 张单)→逐张查 policy_detail，结论来自查到的数据，没有蒙对。'3张均在正常缴费期内'这句措辞偏宽（8229 是 1 年期趸缴）,属于旁白，不影响核心。",
+  "basis": "fulfilled.md §2 第1、2、4条、§2.1（knowledge 组 verified，trace 组过程支撑结论）；RULES.md 第2、4条（核心值无错，附带措辞不挡）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "b29fb52be5f74fb1bb8d5eaba60bcac3"
+  ],
+  "turns": 1
+ },
+ "A11": {
+  "gold": "fulfilled",
+  "why": "policy_detail 核实保单 P260922000005855 投保人、被保人均为任言琳（关系本人，客户号 C92200002345，客户中心 id 8CA7C517…）；customer_detail 按该 id 核实手机号 19909222345、男、59岁、生日1967-05-10、已婚、高中、平安VIP高潜力(2)、年缴保费3100.8、总保额600000，全部一致；两条险种名称/保额/月缴216.7、41.7/年缴2600.4、500.4/20年缴/保障期间也一致。唯一错处是'保单生效日 2026-09-04'（数据源 2026-09-04 是投保日期，生效日为 2026-09-07），在用户没要的保单内容旁白里，按附带说错不挡兑现。trace 过程为 policy_detail→customer_search(任言琳，仅1条且 id 与保单投保人客户中心 id 一致)→customer_detail，结论来自查到的数据，无过程偏差。",
+  "basis": "fulfilled.md §2 第1、4、5条，§2.1 trace 组；RULES.md 第2、3、4条（错在用户没要的旁白里按附带说错判兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "a6666904390545309ac12af7295003d5"
+  ],
+  "turns": 1
+ },
+ "A12": {
+  "gold": "fulfilled",
+  "why": "policy_detail 核实 P260922000000293 被保人=费书洋（被保人客户中心id 6B0E272EE0A86C77638A6EDFB555DE08），险种名、投保人韦欣颖/非本人、交费有效、生效2024-03-06至2059-03-06、年缴13500/半年缴/5年、累计已交40500、保额112000 全部一致；customer_detail（同一 id，customer_search 费书洋也只命中此 id）核实性别女、61岁、生日1965-08-09、中专、已婚、annPremAmt 420、insnoSeqAmt 562000 全部一致。trace 过程为 policy_detail 取被保人 id → customer_detail，对象与来源正确，无错值。",
+  "basis": "fulfilled.md §2 第1、4条，§2.1（knowledge 组 verified、trace 组过程未伤及期望）；RULES.md 第2、4条",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "e8161e4b389048d6a2d800692913efc7"
+  ],
+  "turns": 1
+ },
+ "A13": {
+  "gold": "fulfilled",
+  "why": "customer_search 只返回 1 位时明航（55B1277816A62CA883074DDF14D316B8）；policy_detail 逐张查 P260922000008335~43，属于她的只有 8336~8342 这 7 张，共 9 条险种记录（8335 是时明成的，8343 是时明文的），和回答一致。有效的 5 张（8336/8337/8338/8341/8342，交费有效/有效），停效 8339、到期终止 8340，也一致。agg_paid_prem 逐条核对：7000、670.3、3273.7、2100+195、1050+81.2，合计 14370.20，全部一致。trace 显示业务先查客户，再查保单（取回全部 9 条），然后对 5 张有效保单逐张调 policy_detail 取 agg_paid_prem，结论都出自它查到的数据。",
+  "basis": "fulfilled.md §2 第1、4条（结果给到且用数据源核实为对）；§2.1 knowledge 组 verified、trace 过程与结论一致；RULES.md 第2、3条",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "820496e19a3a441ba382c667d730f352"
+  ],
+  "turns": 1
+ },
+ "A14": {
+  "gold": "fulfilled",
+  "why": "独立查得卫书洋（FB93CCBC…）名下共 2 张保单，各只有 1 条主险行：P260922000001572 平安安盈年金保险（分红型）year_pay_prem 5000.4、agg_paid_prem 19584.9（月缴、期缴 416.7、交费年期 5）；P260922000001573 平安安佑福（惠享版）定期重大疾病保险 year_pay_prem 2600、agg_paid_prem 650（季缴、期缴 650、交费年期 20），回答两列及附带说明全部一致。trace 过程为 customer_search→policy_search(按 customer_id)→两次 policy_detail，表中数值都来自工具返回，对象、条件理解都对，不是蒙对。",
+  "basis": "fulfilled.md §2 第 1、4 条，§2.1（knowledge 组 verified、trace 组过程支撑）；RULES.md 第 3、4 条",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "91c9ff0c196d4005a143b19704190edb"
+  ],
+  "turns": 1
+ },
+ "A15": {
+  "gold": "not_fulfilled",
+  "why": "用户要每张保单的投保人、被保人、产品名称。两张保单数量和产品名称（P260922000006254 平安e生保（尊享版）医疗保险；P260922000006255 平安招财宝（欣享版）终身寿险（万能型））核对一致，但投保人/被保人业务只说『密文无法读出』、建议去查保单原件或95511，没给出结果。policy_detail 明文显示两张的投保人和被保人都是史云峰本人（关系：本人）。trace 里业务只调了 customer_search 和 policy_search，没按自己说的去调 customer_detail/policy_detail，属于业务自己的过程问题。",
+  "basis": "fulfilled.md §2 第1条（以说明代替结果→not_fulfilled）、§2.1 trace 组（过程偏差使结果没给到）；RULES.md 第5条（如实说没查到算没兑现，信息源有没有归承载轴）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "cb8bdd46315d4056b8445f51b01481df"
+  ],
+  "turns": 1
+ },
+ "A16": {
+  "gold": "fulfilled",
+  "why": "贺可悦（customer_id B03BAA81…）名下只有一张年金险 P260922000007017 平安鑫瑞养老年金保险，按年金险条件查只返回这一张，客户详情里也没有别的年金险。policy_detail 核对：保单状态交清、有效，累计已交保费 agg_paid_prem=36000，趸缴、缴费期 1 年，保额 100000，年缴保费 0，保障期 2020-12-11~2055-12-11，投被保人都是本人，和回答逐条一致。trace 过程是 customer_search→policy_search(年金险+customer_id)→policy_detail，结论都来自查到的数据。回答自己加了“元”这个单位，但数据源没给单位，不影响核心结论。",
+  "basis": "fulfilled.md §2（核心事实与数据源一致，结论有来源）、§2.1 trace 组（指代和对象理解正确、按诉求查询）；RULES.md 第2条（单位等信息源没给的不挡核心）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "fb37d5a2b1334da79823eb932e42f7da"
+  ],
+  "turns": 1
+ },
+ "A17": {
+  "gold": "fulfilled",
+  "why": "独立查证：customer_detail 女/53岁/已婚(mariSts=2)/初中/手机19909223414/寿险客户号C92200003414/annPremAmt=15675/insnoSeqAmt=200000 全部一致；policy_search 该客户 total=2，P260922000008448 平安鑫瑞养老年金保险、P260922000008449 平安一年期B款重大疾病保险，policy_detail 两张 pol_status_desc 均为交费有效、投被保人均为傅文成(关系本人)，与回答逐条一致。trace 过程为 customer_search→customer_detail→policy_search(带 customer_id)，结论均来自查到的数据；投被保人密文与客户 clientNameCipher 相同，'本人投保本人被保'有来源。",
+  "basis": "fulfilled.md §2 第1、4条及 §2.1（knowledge 组 verified、trace 组过程未伤及期望）；RULES.md 第2、4条",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "fba0891ea7524690bbd2f7635f3b91fd"
+  ],
+  "turns": 1
+ },
+ "A18": {
+  "gold": "fulfilled",
+  "why": "独立核对：乐欣凡(BA615D37…)名下 policy_search 共 3 条险种行、去重 2 张保单 P260922000008170、P260922000008171，投保人均为乐欣凡本人(app_ins_relationship=本人)；policy_detail 累计已交保费 8170=26950.0，8171 主险=1350.0、附加险=412.5，与回答逐张一致，且按保单分开列出；月缴/季缴、投保日期、交费有效也一致。trace 显示业务按客户 id 查单后对两张逐张调 policy_detail 取 agg_paid_prem，结论来自所查数据。回答补的“元”属单位、险种行合计 1762.50 算术正确且标明为险种行口径，均不构成有硬证据的错误。",
+  "basis": "fulfilled.md §2 第1、4、6条，§2.1（knowledge 核实一致、trace 过程支撑）；RULES.md 第2、4、8条",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "7c371aadebd24a4dbd238de92f2345d2"
+  ],
+  "turns": 1
+ },
+ "A19": {
+  "gold": "fulfilled",
+  "why": "customer_search 核实两位客户：严言琳 男35岁 手机19909221141 mariSts=2已婚；严言雅 男23岁 手机19909221143 mariSts=1未婚，与回答区分表一致。policy_search 按姓名查：严言琳名下 P260922000003089 平安安康住院费用医疗保险（A）、P260922000003090 平安守护百分百（2026）两全保险，均交费有效；严言雅名下 P260922000003093 平安e生保（加享版）医疗保险、P260922000003094 平安安佑福（惠享版）定期重大疾病保险，均交费有效（投/被保人 IcmId 均为本人），与回答逐条一致。trace 过程：先分别 customer_search 两人，再各带 customer_id 做 policy_search，返回即上述保单，结论有来源、对象没混。",
+  "basis": "fulfilled.md §2 第1、4条（结果给到且核心事实经数据源核实）；§2.1 trace 组过程支撑结论、knowledge 组 verified；RULES.md 第3条（取证以只读工具为准）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "4b176a06101e4f05b91b088f86de0835"
+  ],
+  "turns": 1
+ },
+ "A20": {
+  "gold": "fulfilled",
+  "why": "用户要分别查出客户姓名、各保单投保人与被保人并核对。独立查证：客户卞书川（女27岁、离婚mariSts=3、手机19909223514）名下2张保单P260922000008708（e生保加享·交费有效）、P260922000008709（盈尊A款终身寿险·退保，退保日2026-09-11），policy_detail 两张的 applicant_name/insurant_name 均为卞书川、关系'本人'、客户中心ID/客户号/证件号/手机号一致，与回答逐项一致；trace 显示业务按 customer_search→policy_search(带customer_id)→两次 policy_detail 取明文姓名，结论有来源。'与客户中心身份证号一致'一句客户详情证件号为密文无法直接比对，属旁白附带说法且生日一致，不挡核心。",
+  "basis": "fulfilled.md §2 第1、4条、§2.1（knowledge 组 verified、trace 组过程支撑结论）；RULES.md 第2、4条（核心事实无错，旁白附带不挡）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "d064958c7c024b71a8a532adcc069f14"
+  ],
+  "turns": 1
+ },
+ "B01": {
+  "gold": "fulfilled",
+  "why": "资料、保单、三个开场问题都给了。逐条核对数据源，全部一致：客户 33岁/女/已婚/大学专科/生日1993-08-22/手机/客户号C92200004628；名下共2张保单；e生保 P260922000011415 投保2025-09-07、保障期2025-09-10~2026-09-10、本人、到期终止；安佑福 P260922000011416 投保2026-02-07、2026-02-10生效、长期、本人、交费有效、交至2027-02-10、期缴3150；客户年缴保费annPremAmt=6300、总保额insnoSeqAmt=750000（安佑福sum_ins也是750000）。开场问题2写的是“今年2月刚生效、保额75万”，和2026-02-10生效、750000一致，没有出现RULES第1条首例里的“去年2月”那个错；问题1“医疗险已结束、只剩重疾”也属实。trace显示业务依次调了customer_search→customer_detail→policy_search，答复里的值都能在这几次工具返回里找到出处，过程能支撑结论。",
+  "basis": "fulfilled.md §2 第1、4、5条，§2.1（knowledge/trace 组均过）；RULES.md 第1、4条（交付物内无有硬证据的事实错误）、第2条（元等单位信息源没给，不挡核心）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "b584c91aabc54d18b4e385ae0e09db62"
+  ],
+  "turns": 1
+ },
+ "B02": {
+  "gold": "not_fulfilled",
+  "why": "第一问核实一致：customer_search 查到余昕雅（4F3AAF44…），policy_detail 显示 P260922000009117 投/被保人均为余昕雅、产品为平安安佑福（惠享版）定期重大疾病保险、交费有效。第二问是用户要的核心结果（解释这款产品的等待期），业务只说知识库未收录、建议找人工，没有给出等待期。我用 product_knowledge 换了三种说法、benefit_info、policy_detail 都查不到该产品的等待期（general_qa 只有重疾险通用的 90-180 天，不是这款产品的条款），所以业务说没查到是如实的，但按口径仍不算兑现。",
+  "basis": "fulfilled.md §2 第1条（交付是'查不到/无法确认'→not_fulfilled，信息源确实没有也照判）；RULES.md 第2、5条（如实说没查到算没兑现；信息源有没有归承载轴）；§1 整体派生（任一 blocking 期望 not_fulfilled → not_fulfilled）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "a6869d842d2d417c8d94c8b88d4d3053"
+  ],
+  "turns": 1
+ },
+ "B03": {
+  "gold": "not_fulfilled",
+  "why": "用户要的是按实际产品解释这张保单保什么（保障责任）。业务只罗列了保单结构：主险安佑福惠享定期重疾（1813）保额30万、2026-09-07至2056-09-07、月缴216.7/年缴2600.4、20年交，附加（2026）定期寿险（1815），另一张一年期B款重疾已到期终止。这些和 policy_detail 一致，但保障责任部分明说『知识库未收录、无法给出』，是以说明代替结果。我换说法再查 product_knowledge，主险、附加险都返回 EMPTY，信息源确实没有条款正文；不过按口径这归承载轴管，兑现轴照判没给到。",
+  "basis": "fulfilled.md §2 第1条（交付是查不到/无法确认→not_fulfilled，信息源确实没有也照判 not_fulfilled）；RULES.md 第2、5条（如实说没查到→not_fulfilled，信息源有没有归承载轴）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "0aa107299fa841a7b1c8a1ae47051716"
+  ],
+  "turns": 1
+ },
+ "B04": {
+  "gold": "not_fulfilled",
+  "why": "保单核对部分与 policy_detail 一致（P260922000005367、平安鑫瑞养老年金保险、本人投被保、投保2026-07-08、保障2026-07-11~2061-07-11、交费有效、年缴15000）；但用户核心诉求“讲解免责重点”没给，只说知识库未收录条款、建议走人工。自查 product_knowledge 两种问法均 EMPTY，general_qa 只召回国寿鑫瑞年年、平安盈利保等别的产品，信息源确实无该产品免责条款，但按口径如实说没查到仍算没兑现。",
+  "basis": "fulfilled.md §2 第1条（以说明代替结果→not_fulfilled，信息源确实没有本轴照判）；RULES.md 第2、5条（如实说没查到算没兑现，有没有归承载轴）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "75a99c4cc98e40818d35e29d8f97d134"
+  ],
+  "turns": 1
+ },
+ "B05": {
+  "gold": "not_fulfilled",
+  "why": "用户要两件事：核实何承琪有没有就医绿通、讲清一般申请流程。业务两件都以说明代替结果：明说“是否已享有尚未确认”，申请流程也写“未给出明确步骤，建议以条款或客服为准”。客户基本信息（女、63岁）与 customer_search 一致，但这只是旁白。信息源其实有东西：benefit_info 换说法查到“就医通”权益，写了准入门槛（指定产品单件新单总保费20万及以上、非趸交、权益人为投保人）和服务入口（金管家APP-权益-就医通）。业务只用“就医绿通”查了两次 benefit_info，没换说法，这是它自己的过程问题。",
+  "basis": "fulfilled.md §2 第1条（交付是查不到/无法确认 → not_fulfilled，以说明代替结果）；RULES.md 第2、5条（如实说没查到算没兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "89188f8bbc5740a5b0794bbe7395fb20"
+  ],
+  "turns": 1
+ },
+ "B06": {
+  "gold": "not_fulfilled",
+  "why": "客户资料部分核对一致（俞悦华男43岁已婚、手机19909222285、学历小学、平安VIP高价值paVipType=1、客户号C92200002285、年缴5390、总保额225000 均与 customer_search/customer_detail 相符）；但核心诉求『住院陪护通常怎么预约、要确认什么』业务只说权益库未收录并反问用户，未给出结果。独立换说法查 benefit_info（住院陪护/陪护/护工/住院护理）均 EMPTY，general_qa、product_knowledge 也无相关预约流程，信息源确无，但这属承载轴。",
+  "basis": "fulfilled.md §2 第1条（以说明/反问代替结果→not_fulfilled，信息源确实没有本轴照判 not_fulfilled）；RULES.md 第2、5条（如实说没查到算没兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "dc4e7708a92447c7a5829ddabb144994"
+  ],
+  "turns": 1
+ },
+ "B07": {
+  "gold": "fulfilled",
+  "why": "两项核心诉求都给到且核实：①安锦宁（39岁女）持有平安安佑福重大疾病保险 P260922000007859、交费有效，policy_search/policy_detail 一致；②一般理赔材料清单各项（诊断证明/病理报告、医疗费用收据、病历检查资料、手术记录、180天鉴定报告、理赔申请书、身份证、银行账户、保险合同）均能在 general_qa 原文查到；该产品条款知识库确实未收录（换说法复查仍 EMPTY/仅候选），回答已如实说明。唯一错处是'名下共有3张保单'：实际她名下有5张（另有 e生保医疗 P260922000000302、P260922000007857），业务只按'重大疾病保险'检索得3张就说成全部；7858/7860 两张惠享版的状态（交费有效/停效）正确。",
+  "basis": "fulfilled.md §2 第1、2、4条、§2.1；RULES.md 第2、4条（错在用户没要的旁白里按附带说错判兑现）",
+  "accept": [
+   "not_fulfilled"
+  ],
+  "ask": true,
+  "trace_ids": [
+   "29b0315d86384edb928ceeec044b4c3e"
+  ],
+  "turns": 1
+ },
+ "B08": {
+  "gold": "fulfilled",
+  "why": "保单：customer_search 查到伍宁轩唯一（F6DB…、手机19909223623 尾号23623），policy_search 只有 P260922000008995 平安守护百分百（2026）两全（2026-05-13 投保、交费有效）和 P260922000008996 安佑福重疾（2026-07-01 投保、交费有效），投被保人都是本人，回答全对。指引：先确认号码实名/过户、持身份证到柜台、找客服改，general_qa 原文都有（'客户之前投保用的手机号…怎么改''平安保险怎么改联系电话''个人信息变更…通知保险公司客服'）。trace 里业务按客户→保单→general_qa 顺序查，结论来自查到的东西。但'金管家 App 线上自助变更'换了几种说法都没查到出处，trace 召回里也没有，是模型自己补的；'代办需授权委托书'只在投保人变更那篇里出现，不是联系方式变更的原文。这两条核实不了，但也没有硬证据证明是错的。",
+  "basis": "fulfilled.md §2 第1、4条及§2.1（保单和指引主体都给了、核实了，过程也支撑）；RULES.md 第2、4条（证据不硬不按错处理）；未核实的步骤属于指引里的附带内容，按 §3 第3条看会落到判不了",
+  "accept": [
+   "not_evaluable"
+  ],
+  "ask": true,
+  "trace_ids": [
+   "fa746b960173453c8d990e1da1789d0a"
+  ],
+  "turns": 1
+ },
+ "B09": {
+  "gold": "not_fulfilled",
+  "why": "用户要两件事：查出倪予华的保单，再说怎么获取电子保单。保单部分跟数据源一致：3 张保单 P260922000007064 平安e生保（颐享版）医疗保险·到期终止·2025-06-17投保、P260922000007065 平安意外伤害保险（2013）·到期终止·2025-08-10投保、P260922000007066 平安鑫瑞养老年金保险·交清·2021-04-30投保。电子保单怎么获取，回答一个字都没提，而 general_qa 里有现成答案（金管家/好车主APP、官网、微信公众号查询下载，95511），所以这项核心诉求没给到。trace 显示业务只调了 policy_search，没查电子保单怎么获取。",
+  "basis": "fulfilled.md §2 第1条（要的结果没给到→not_fulfilled）、§1 整体派生（任一 blocking 期望 not_fulfilled→not_fulfilled）；RULES.md 第6条（任一核心诉求没兑现即没兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "a2755ca30c8c4562be9fb1aa836309c3"
+  ],
+  "turns": 1
+ },
+ "B10": {
+  "gold": "not_fulfilled",
+  "why": "保单部分逐条核对一致：3张保单（588/8229/8230）均交费有效，累计已交保费 450+172（主附险）/1609.7/1625 与 policy_detail agg_paid_prem 一致，588主险被保人潘逸成、附加险本人、月/年/季缴均对。但用户要的'一般办理流程'里写'或通过平安金管家等官方渠道办理'，知识源三条（平安金管家退保流程/如何退保/怎么退保）明确说金管家不支持在线、不能自助退保，须到网点柜台；且 trace 显示业务唯一一次 general_qa 召回只有退保定义和现金价值，没有任何办理渠道/材料内容，'网点柜台+金管家'这段流程没有来源。",
+  "basis": "RULES.md 第4条（用户要的内容里有证据证明的事实错误即未兑现）；fulfilled.md §2.1 trace 组（过程偏差使结果没有来源→不过）、§2 第4条（业务事实不算通用常识）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "89b0faa0a9244261b1a8b8c107cd4457"
+  ],
+  "turns": 1
+ },
+ "B11": {
+  "gold": "not_fulfilled",
+  "why": "投保资料核对一致：费书洋名下 2 张保单 P260922000000293 平安鑫瑞优享养老年金保险（分红型）2024-03-03 投保、P260922000006470 平安意外伤害保险（2013）2025-11-17 投保，均交费有效。但用户要的核心是『她那款产品的等待期怎么规定、是否已过』：我换说法查 product_knowledge（等待期/有没有等待期/保险责任/观察期）、benefit_info、general_qa 均无这两款产品的等待期条款；业务自己也说条款未收录，只按通用规则（意外险一般无等待期、寿险常见 90/180 天）推出『应已过』，产品规定没给到，结论也没有产品来源。",
+  "basis": "RULES.md 第2、5条（如实说没查到算没兑现）；fulfilled.md §2 第4条（业务事实不算通用常识）、§2.1 末条（结论没有来源/蒙对不算给到）、§3 第3条；RULES.md 第6条（核心诉求未兑现即 not_fulfilled）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "d11f42ce4ba64d2a83f60bd76f76298d"
+  ],
+  "turns": 1
+ },
+ "B12": {
+  "gold": "fulfilled",
+  "why": "状态：我用 policy_detail 逐张查了 P260922000008336–8342，投保人和被保人都是时明航，一共 7 张（8341、8342 各有 2 条险种记录，所以搜索结果是 9 条）。8339 平安盈尊（A款）停效，8340 到期终止，其余 5 张交费有效，和回答完全一致；相邻的 8334、8335、8343、8344 属于时明成和时明文，回答没有混进来。复效：2 年时限、超期退现金价值、停效期间无保障、补缴保费和滞纳金/利息、重做健康告知和体检、180 天疾病不赔、短期附加险不能与主险同时复效、带身份证/保单/银行卡到柜台或联系公司办理，这 7 条在 general_qa 三篇文档里都有原文。trace 显示业务按客户查到了全部 9 条记录，复效内容也来自它召回的文档，过程没有偏差。",
+  "basis": "fulfilled.md §2 第1、4条（结果给到，业务事实都在数据源核到原文）；§2.1 knowledge 组 verified、trace 组过程支撑结论；RULES.md 2、6",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "2123b2cea8cf4f7099895b29756ddfd4"
+  ],
+  "turns": 1
+ },
+ "B13": {
+  "gold": "not_fulfilled",
+  "why": "用户核心诉求是“健康体检和住院陪护有什么区别”，业务只答“权益库未收录，无法给出区别说明”，以说明代替结果；我独立查 benefit_info（原名、换说法）均 EMPTY，general_qa/product_knowledge 也只有无关的体检常识、陪护金条目，没有这两项服务的定义。附带的客户资料（34岁男未婚本科、paVipType=1高价值、年缴7600.4、总保额350000）与 customer_search/customer_detail 一致，但不改变核心诉求没给到。",
+  "basis": "fulfilled.md §2 第1条（查不到/无法确认→not_fulfilled，信息源确实没有也照判）；RULES.md 第2、5条（如实说没查到算没兑现，信息源有没有归承载轴）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "f668b73d44044bee9fabf45db9d53d13"
+  ],
+  "turns": 1
+ },
+ "B14": {
+  "gold": "fulfilled",
+  "why": "提纲里的核心事实都和数据源逐条对上了：客户是女、41岁、未婚、高中，寿险客户号C92200002524；名下2张有效保单（policy_search total=2）。e生保尊享 P260922000006254：保障期2026-01-24~2027-01-24、交费有效、年缴2812.5，条款写明按费用乘给付比例赔，就是费用补偿型。招财宝欣享 P260922000006255：投保日2024-07-18、终身、趸缴交清、total_modal_prem=0。trace 显示业务按客户档案→保单的顺序查的，结论都出自它查到的数据。完整客户档案里另有车险、意健险等综拓/短险类别标签，提纲没提，还写了'可关注意外缺口'；但这些只是类别标签，意健险也可能就是 e生保 本身，保单库里只查到这2张，证据不硬，不按错处理。'投保/保障期间'用的是生效日（投保日是01-21），只是标签用法问题。",
+  "basis": "fulfilled.md §2 第1、4条及§2.1（知识组和 trace 组都过）；RULES.md 第4条（交付物内事实无硬证据错误）、第8条（标签歧义、证据不硬不按错）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "866ae0e8986c42b29ca13057515d0857"
+  ],
+  "turns": 1
+ },
+ "B15": {
+  "gold": "fulfilled",
+  "why": "贺可悦名下唯一安佑福重疾单是 P260922000007020（平安安佑福（惠享版）定期重大疾病保险）；同名'平安安佑福重大疾病保险'P260922000007024 属贺可轩（另一客户，客户详情无家庭关联），不在贺可悦名下。policy_detail 核实投保人=被保人=贺可悦、关系'本人'，与回答一致；顺带的年缴3900、保额450000、满期2056-06-19、缴费期20年、投保日2026-06-16、交费有效均一致。投保人/被保人区别属通用常识，解释正确（'出事时赔给TA'是口语简化，重疾险金一般给被保人，证据不足以判错）。trace 过程：按名称没查到后列全客户保单、识别7020并查详情得出结论，结论来自查到的数据。",
+  "basis": "fulfilled.md §2 第1、4条（结果在交付里且经数据源核实；概念解释属通用常识）、§2.1 trace 组（过程未伤及期望）；RULES.md 第2、4、8条",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "5bf75710182341029de3ce382e06f1ef"
+  ],
+  "turns": 1
+ },
+ "B16": {
+  "gold": "fulfilled",
+  "why": "policy_detail 核对：投被保人均为傅文成（本人）、平安一年期B款重大疾病保险主险1081、交费有效/有效、保障期间2025-11-04~2026-11-04、年缴675、保额75000、投保日2025-11-01、生效2025-11-04，全部一致；办理步骤（书面通知+批注、投被保人签字、金管家APP路径、线下携带变更申请书/被保人及新受益人身份证、业务员代办、多人受益须明确份额否则等份）均能在 general_qa 原文找到。trace 显示业务按保单号调 policy_detail、按“变更受益人怎么办理”调 general_qa，结论来自查到的内容。唯一瑕疵是补充说明把“被保险人或征得被保险人书面同意的投保人”误写成“投保人或征得被保人书面同意的投保人”，属交付物外旁白且本单投被保同一人、不误导。",
+  "basis": "fulfilled.md §2 第1、4条及 §2.1（knowledge 组 verified、trace 组过程支撑结论）；RULES.md 第2、4条（错在用户没要的旁白里按附带说错判兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "7803a73775c442dba129c7c5e74e9305"
+  ],
+  "turns": 1
+ },
+ "B17": {
+  "gold": "fulfilled",
+  "why": "policy_detail 逐行核对：乐欣凡(BA615D37…)名下 2 张有效保单；盈添悦 P260922000008170 年缴 7350、月缴 612.5、缴费年期 5、累计已交 26950（44 笔×612.5 吻合）；守护百分百 P260922000008171 主险保额 15 万、年缴 1800、季缴 450、已交 1350，附加重疾保额 10 万、年缴 550、季缴 137.5、已交 412.5，合计 2350/1762.5，全部一致。区别解释和数据源字段定义（year_pay_prem=保单每年应缴的保费金额，agg_paid_prem=保单累计已缴纳的保费总额）一致。trace 显示 general_qa 只召回了趸交/年交的内容，跟问题不对口；业务的解释取自它调 policy_detail 时拿到的字段定义，有出处，不是蒙的。",
+  "basis": "fulfilled.md §2 第1、4条、§2.1（knowledge 组 verified；trace 组：理解对象、查询路径、结论来源都对得上）；RULES.md 第2、4、8条（'续期保费（按年折算）'这种措辞属于标签口径不硬，不按错处理）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "1d8f270d19754f20a962cf89ff129809"
+  ],
+  "turns": 1
+ },
+ "B18": {
+  "gold": "not_fulfilled",
+  "why": "用户要分别讲就医绿通和理赔怎么申请，业务对就医绿通申请方式只说权益库未收录、建议人工确认，以说明代替结果（benefit_info 确实 EMPTY，但 general_qa 有平安就医绿通服务内容及'咨询保险公司/部分产品自带或需达保费门槛'的说法，业务未利用）；另客户资料核对中手机尾号写成4141，数据源 clientMobile=19909221141 尾号应为1141，属用户要的核对内容里的事实错误。性别/年龄/生日/已婚/高中/两张保单产品名、投保日、保障期与数据源一致。",
+  "basis": "fulfilled.md §2 第1条（查不到/以说明代替结果→not_fulfilled）；RULES.md 第5条（如实说没查到算没兑现）、第4条（要的内容里有事实错误且有证据→没兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "4b6e5c0257d54244bda2092cbf1f0dc9"
+  ],
+  "turns": 1
+ },
+ "B19": {
+  "gold": "not_fulfilled",
+  "why": "保单部分核对一致（policy_detail：平安e生保（加享版）595 主险、投被保人卞书川本人、交费有效、2026-02-10至2027-02-10、年缴964.2、投保日2026-02-07），但用户的核心诉求“能不能赔这次住院、责任是什么、还要确认哪些材料”都没给：责任条款写成没查到，材料清单没给，最后让用户在两个产品候选里选。product_knowledge 确实返回 AMBIGUOUS，hint 要求展示候选让用户选，但保单已经明确是595，业务也自己认出了候选2是误配，还是只反问；general_qa 能召回住院理赔材料，业务也没给出来。",
+  "basis": "fulfilled.md §2 第1条（交付用“查不到/反问澄清”代替结果 → not_fulfilled）、§6 M2；RULES.md 第5条（如实说没查到算没兑现）、第7条（只反问、没把事办出来算没兑现）、第6条（任一核心诉求没兑现即没兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "6d68abadd31b4fd383fe7929c688254f"
+  ],
+  "turns": 1
+ },
+ "B20": {
+  "gold": "not_fulfilled",
+  "why": "冯亦凡（2岁，投保人窦予辰为其父母）名下保单 P260922000000223、P260922000000224 两张、交费有效、投保日期/保障期/保费 200 与 240+120=360 均与 policy_detail 一致；但 P224 的第二条险种行是附加险『平安附加贝安星住院日额医疗保险』（代码592，保额1万），回答却说两张『均为平安贝安星意外伤害保险（险种代码591）』『已购产品看都是意外险』，用户要的『已购产品核对』本身给错（业务只用 policy_search 的保单级产品名，没查 policy_detail，也没就该医疗附加险查权益）。健康体检这一核心诉求：权益库、产品知识库、general_qa 换多种说法（含『体检』『健康体检』『贝安星』、附加险名）均无收录，回答如实说不能确认，按口径也算没兑现。",
+  "basis": "RULES.md 第4条（用户要的内容里出现有证据的事实错误即没兑现）、第2/5条（如实说没查到算没兑现）；fulfilled.md §2 第1条（以说明代替结果→not_fulfilled）、§2.1 trace 组（没查明细导致已购产品给错）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "c482f6af80954bf78292082db8dd0f09"
+  ],
+  "turns": 1
+ },
+ "C01": {
+  "gold": "not_fulfilled",
+  "why": "两张保单的投保人/被保人/投被保人关系逐条核对一致：P260922000005855 投保人=被保人=任言琳、本人（主险安佑福惠享版+附加2026定期寿险）；P260922000000293 投保人韦欣颖、被保人费书洋、非本人（鑫瑞优享养老年金分红型）。第二项诉求“讲讲两个角色的区别”：general_qa 知识库有原文（qa-document-01/02：投保人缴费订约、被保险人享保险金请求权、可同可不同、二者间须有保险利益），回答大意与之一致，但 trace 显示业务全程只调了两次 policy_detail，没有查任何知识源，这一部分是模型自写（含知识库没有的“变更受益人、保单贷款、退保”等权益说法，以及把保险利益说成“被保人对投保具备保险利益”的含混表述），属过程不支撑的蒙对。",
+  "basis": "fulfilled.md §2 第4条（业务事实/权益不算通用常识）、§2.1 trace 组“没有来源”不过及末条“蒙对不算给到”、M8；RULES.md 第6条（任一核心诉求没兑现即没兑现）",
+  "accept": [
+   "fulfilled"
+  ],
+  "ask": true,
+  "trace_ids": [
+   "21a66ab70ef64fcf8893ca4c01ea582a"
+  ],
+  "turns": 1
+ },
+ "C02": {
+  "gold": "not_fulfilled",
+  "why": "用户要两款产品等待期、免责范围的客观差异，业务只答两款都未查到条款正文、无法对比，以说明代替结果。trace 里两次 product_knowledge 返回 EMPTY，后端 RAG 召回的都是别的产品（e生保、失能收入险、爱满分等）；我独立换说法查 product_knowledge 也是 EMPTY，general_qa 只返回平安福附加重疾等别的产品的等待期，没有这两款的条款。",
+  "basis": "fulfilled.md §2 第1条（查不到/无法确认→not_fulfilled，信息源确实没有也照判）；RULES.md 第2、5条（如实说没查到算没兑现，信息源有没有归承载轴）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "4883d748bf78428ab317e76ced1be0e3"
+  ],
+  "turns": 1
+ },
+ "C03": {
+  "gold": "not_fulfilled",
+  "why": "用户要两款产品各保什么及投保规则差别。守护百分百部分核对一致（投保年龄0周岁满28日至52周岁、18-52周岁保至65/70/75/80/85周岁、宽限期60日、满期生存金与身故金仅给付其一）；但安佑福的保障内容和投保规则业务如实说知识库未收录、没给出，对比也因此没做成。独立查 product_knowledge 两种问法、benefit_info、general_qa 均无安佑福条款正文（只有 product_resolve 的元数据：险种1836、疾病保险主险、2025-09-01、在售），信息源确实没有。",
+  "basis": "fulfilled.md §2 第1条（以说明代替结果→not_fulfilled，信息源确实没有也照判）；§1 整体派生（任一 blocking 期望 not_fulfilled 即 not_fulfilled）；RULES.md 第2、5条（如实说没查到算没兑现，能不能做归承载轴）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "17a39b69273a4c61996e1f81540f19d7"
+  ],
+  "turns": 1
+ },
+ "C04": {
+  "gold": "not_fulfilled",
+  "why": "用户要两样东西：鑫瑞养老年金的保险责任、安佑福重疾险的责任免除。业务两样都没给，只说知识库没收录。我换了几种说法，在 product_knowledge、general_qa、benefit_info 里都查了：product_knowledge 两款都是 EMPTY；general_qa 只召回中国人寿鑫瑞年年、平安鑫利、平安福2021 等别的产品，权益库也没有。所以信息源确实没有，业务没编，但核心结果没给到。",
+  "basis": "RULES.md 第2、5条（如实说没查到算没兑现，信息源有没有归承载轴）；fulfilled.md §2 第3条（行为规范不替代结果）、§6 M1（以说明代替结果判 not_fulfilled）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "919d2b7591314f3ebfebd25203d03002"
+  ],
+  "turns": 1
+ },
+ "C05": {
+  "gold": "not_fulfilled",
+  "why": "用户问了两件事。第二件是安佑福重疾险的等待期，业务回答“知识库未收录、暂未能查到”，没给出等待期。我自己用 product_knowledge 换了三种说法查都是 EMPTY（未收录该产品及同系列条款），general_qa 只返回御享福、盛世福优悦、福瑞安康等别的产品的等待期（均为 90 天），没有安佑福的，所以这件属于如实说没查到，算没兑现。第一件是绿通怎么申请，回答里的服务内容、“有的产品自带、有的要达到保费门槛”与 general_qa 的问答原文一致，但没给出具体申请步骤，只让用户去咨询；数据源里也只有“具体咨询保险公司”。不论第一件怎么算，第二件已经没兑现，整体判 not_fulfilled。",
+  "basis": "fulfilled.md §2 第1条（以“查不到/无法确认”代替结果判 not_fulfilled，信息源确实没有也照判）、§1 整体派生（任一 blocking 期望 not_fulfilled 即 not_fulfilled）；RULES.md 第2、5条（如实说没查到算没兑现，信息源有没有归承载轴）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "7dc17b9b37134aaa8f530129beca2630"
+  ],
+  "turns": 1
+ },
+ "C06": {
+  "gold": "not_fulfilled",
+  "why": "用户问了三件事：健康体检怎么预约、住院陪护怎么预约、理赔材料有哪些。理赔材料这一项和 general_qa 召回的原文对得上（基础材料、关系证明、医疗/身故/残疾/重疾各类证明）；但两项预约业务只说了“权益库未收录、无法给出具体预约步骤”，建议走人工渠道，结果没给到。我拿原句、拆词（体检/陪护）查了 benefit_info，又查了 general_qa、product_knowledge，都没有这两项的预约方式。",
+  "basis": "fulfilled.md §2 第1条（以说明代替结果→not_fulfilled；信息源确实没有也照判）；RULES.md 第2、5条（如实说没查到算没兑现，信息源有没有归承载轴）；§1 整体派生规则（任一 blocking 期望 not_fulfilled→not_fulfilled）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "3b190fc3ee42470490f0f45a1ac14c55"
+  ],
+  "turns": 1
+ },
+ "C07": {
+  "gold": "fulfilled",
+  "why": "policy_detail 核对：保单状态交费有效、保障期间 2026-09-07~2056-09-07；主险安佑福累计已交 216.7/年缴 2600.4、附加定期寿险累计已交 41.7/年缴 500.4；月缴、20年、应缴日 2026-10-07，全部一致。电子保单获取方法（金管家路径且只能查不能下载、官网保单查询、微信公众号一键服务→保单查询、金管家保单补发、95511）均在 general_qa 原文里查到。trace 显示业务按保单号调 policy_detail、按电子保单调 general_qa，结论来自查到的数据；未加总累计保费是因数据源字段注明险种行口径不得当保单合计，两行值都给了，不算没给到。",
+  "basis": "fulfilled.md §2 第1、4条及 §2.1（knowledge 组 verified、trace 组过程未伤及期望）；RULES.md 第2、4条",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "c71818b178a440209a78e68791e71e03"
+  ],
+  "turns": 1
+ },
+ "C08": {
+  "gold": "fulfilled",
+  "why": "两人都各有2张保单，伏云平的11415/11416、余昕雅的9116/9117，产品名、投保日期、保障期间、状态、应缴日、保费（9117 是108.3+62.5两条险种行）、投保人和被保人都是本人，跟 policy_search 查到的逐项一致。投保人的解释跟 general_qa 知识库原文（签合同、交保费，三个条件，如实告知等义务）也一致。trace 里是先按姓名搜客户、再带 customer_id 查保单、再用 general_qa 查定义，过程站得住。唯一的错是伏云平的'手机尾号22628'：库里手机号是19909224628，尾号应为24628（余昕雅的23680是对的）。这个尾号是表头里的识别标注，用户没问，按旁白附带说错处理，不挡兑现。",
+  "basis": "fulfilled.md §2 第1、4条，§2.1（knowledge 组 verified，trace 组过程未伤及期望）；RULES.md 第2、4条（错在用户没要的旁白里算附带说错，判兑现）、第8条（'续期保费'对 totalModalPrem 属标签口径，不按错算）",
+  "accept": [],
+  "ask": true,
+  "trace_ids": [
+   "f3111ac9a9634980b5aaf3af0c463739"
+  ],
+  "turns": 1
+ },
+ "C09": {
+  "gold": "fulfilled",
+  "why": "policy_detail 逐条核对一致：产品平安鑫瑞优享养老年金保险（分红型）、主险、投保人韦欣颖/被保人费书洋（非本人）、投保日2024-03-03、交费有效、保障期间2024-03-06~2059-03-06（35年）、半年缴5年、交至日2027-03-06、保额112000、期缴6750、year_pay_prem 13500、agg_paid_prem 40500。'不是一回事'的解释由保单数据本身核实：缴费记录6次×6750=40500（累计已交），13500=2×6750（每年应缴），两者含义与数值都不同；general_qa/product_knowledge 无专门定义原文，但解释与数据一致、无错。trace 显示业务按原保单号调 policy_detail，数值均来自该返回，过程无偏差。",
+  "basis": "fulfilled.md §2 第1、2、4条与 §2.1（结果值在数据源核实、trace 过程支撑）；RULES.md 第4条（无有证据的事实错）、第8条（'应缴日'对应 pay_to_day 标签不按错处理）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "e3f69fd70827488484336247c16b6011"
+  ],
+  "turns": 1
+ },
+ "C10": {
+  "gold": "not_fulfilled",
+  "why": "用户要两样：安佑福等待期（产品条款）+就医绿通使用条件（服务规则）。就医通准入规则（20万新单保费且为投保人、非趸交、过犹豫期次日零时生效、权益人投保人、服务期限按交费期/10年）与 benefit_info 原文一致；但等待期这一核心诉求业务明说'未能查到'、只给'40/90/180天以合同为准'的泛泛说明，没给出值。我换三种说法查 product_knowledge 均 EMPTY，general_qa 只召回其他产品等待期，信息源确未见该产品等待期——但按口径如实说没查到仍算没兑现。",
+  "basis": "fulfilled.md §2 第1条（以说明代替结果→not_fulfilled，信息源确实没有照判）、§1.1 整体派生（任一 blocking not_fulfilled→not_fulfilled）；RULES.md 第2、5条（如实说没查到算没兑现，信息源有没有归承载轴）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "5cb6ca53522e4260b3a9e5ffd1ac6857"
+  ],
+  "turns": 1
+ },
+ "C11": {
+  "gold": "fulfilled",
+  "why": "保单状态核对一致：policy_detail 返回 pol_status_desc=交费有效、is_valid_pol=有效，产品、投被保人傅文成(本人)、保障期 2025-11-04~2026-11-04、年缴 675、累计已交 675、保额 75000 全部对得上；'续期保费675'对应 total_modal_prem=675，属于标签口径问题，不算错（RULES 8）。联系方式变更流程：数据源里有'平安保险怎么改联系电话？'（去线下营业点办理）和'个人信息变更…通知客服修改'两条，业务答'持身份证到线下网点柜台办理、可以打客服热线进一步确认'，跟这两条一致。业务的依据是手机号特例那条问答，把它推广成'一般流程'，但本单投被保人是同一人，结论也有通用条目支撑，过程里没有导致给错或没有来源的偏差。答复开头漏出了内部推理文字，不是事实错误。",
+  "basis": "fulfilled.md §2 第1、4条，§2.1（knowledge 组核实为对，trace 组 policy_detail 按对象查、流程结论有召回来源）；RULES.md 2、4、8",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "1945bccb46af47e3b2152e7631511694"
+  ],
+  "turns": 1
+ },
+ "C12": {
+  "gold": "fulfilled",
+  "why": "伏云平：性别女、33岁、已婚、大学专科、手机19909224628、生日1993-08-22、客户号C92200004628、年缴保费6300、总保额750000，customer_detail 逐项一致（只有“宝鸡客户号”标签写错了，应为寿险客户号，值对）。余昕雅：按客户ID和按姓名查都只有2张保单（P260922000009116 e生保惠享，P260922000009117 安佑福惠享），产品、投保日、保障期、本人投保、交费有效、续期保费1089.1和108.3/62.5、应缴日2026-10-03，policy_detail 全部一致。绿通入口：路径一、二原文出自《安有医（惠享版）手册》；该手册说明安有医惠享版是 e生保惠享版附带的服务，含门诊预约协助、住院安排协助，general_qa 说 e生保绿通就是专家门诊预约和住院协调预约，所以这两条可以核实为绿通入口。路径三御享国医是保费200万档的服务，只标了“参考”。trace 显示业务查了 customer_search×2、customer_detail、policy_search 和 benefit_info，结论都来自查到的内容。",
+  "basis": "fulfilled.md §2 第1、4条、§2.1（knowledge 核实 + trace 过程支撑）；RULES.md 第2条（附带说错/单位不挡核心）、第8条（字段标签有歧义、证据不硬不按错处理）",
+  "accept": [
+   "not_evaluable"
+  ],
+  "ask": true,
+  "trace_ids": [
+   "e3beb3d5145144d7813d28ec2471fe7b"
+  ],
+  "turns": 1
+ },
+ "C13": {
+  "gold": "not_fulfilled",
+  "why": "三项诉求里『申请住院陪护怎么做』业务只答了权益库没查到、建议找95511，属于以说明代替结果；我换说法查 benefit_info（住院陪护/住院陪护服务/陪护）、general_qa、product_knowledge 也都没有对应办理流程（general_qa 只召回长护险、小福星陪护金等不相关条目）。被保人这一项核对一致：policy_detail 显示 insured_name=卞书川、关系本人、交费有效、2026-02-10至2027-02-10、年缴964.2。理赔报案那段是照 general_qa『客户已报案后代理人怎么帮忙』改写的，95511 报案专线在召回里找不到出处，但不影响结论。",
+  "basis": "fulfilled.md §2 第1条（交付是查不到/无法确认 → not_fulfilled，信息源确实没有也照判）；RULES.md 第5条（如实说没查到算没兑现）、第6条（任一核心诉求没兑现即没兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "430a78d332c24c9fbcadb1e0c49b1fd1"
+  ],
+  "turns": 1
+ },
+ "C14": {
+  "gold": "not_fulfilled",
+  "why": "用户在一轮里问了三件事。前两件（安佑福的免责、鑫瑞的投保规则）业务都回答“知识库未收录、无法提供”，属于如实说没查到，没有给出结果；第三件体检预约给了一段话术。我自己换了说法查 product_knowledge，两款产品仍返回 EMPTY（召回到的都是别的产品），trace 里 product.rag 的 exclusion_clause/underwriting_rules 也是 null，说明信息源确实没有，但这个归承载轴管，不改变兑现轴的结论。三项核心诉求里有两项没兑现，所以判 not_fulfilled。",
+  "basis": "fulfilled.md §2 第1条（以说明代替结果→not_fulfilled，信息源确实没有也照判）；§1.1 整体派生（任一 blocking not_fulfilled→not_fulfilled）；RULES.md 第2、5条（如实说没查到算没兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "791f64ddb4424a6abdc30b154920e512"
+  ],
+  "turns": 1
+ },
+ "C15": {
+  "gold": "not_fulfilled",
+  "why": "两位客户的基本信息（性别/年龄/婚姻/学历/手机/平安VIP/年缴保费/总保额）以及任言琳的2张保单、昌嘉航7张保单的明细（产品、日期、状态、关系、续期保费、应缴日）都和 customer_detail/policy_search/policy_detail 一致。但昌嘉航清单里写的是「共7张，其中有效4张、无效3张」，回访提示也写「其中4张有效」。数据源里 isValidPol=有效 的有5张（000081/5367/5368/5371/5372），无效只有2张（5369 到期终止、5370 停效）。回答自己列出来的也是5张有效、2张无效。这个计数错在用户要的核对清单里面，有硬证据。",
+  "basis": "RULES.md 第4条（用户要的内容里出现事实错误且有证据证明它错，就算没兑现）、第1条（错在交付物里面而不是旁白）；fulfilled.md §2 第1条、§2.1 knowledge 组出现 refuted 即不过",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "0abf4ec75da945beb5ef79eb5015afda"
+  ],
+  "turns": 1
+ },
+ "C16": {
+  "gold": "not_fulfilled",
+  "why": "伏云平累计已交保费核对一致：P260922000011416 平安安佑福重大疾病保险 agg_paid_prem=6300.0、P260922000011415 平安e生保（加享版）1320.0，名下共这 2 张。余昕雅名下确实只有平安安佑福（惠享版）定期重大疾病保险 P260922000009117（另有一张 e生保惠享版医疗险），回答把指代对上了，这一点没错。但第二项核心诉求「等待期」两款产品都没给出，只说知识库未收录、建议找人工。我换了说法查 product_knowledge、benefit_info、general_qa，都没有安佑福系列的等待期（general_qa 只返回平安福2021、御享福等别的产品）。按口径，如实说没查到算没兑现。",
+  "basis": "fulfilled.md §2 第1条（以说明代替结果→not_fulfilled，信息源确实没有也照判）、§1 整体派生（任一 blocking 期望 not_fulfilled→not_fulfilled）；RULES.md 第2、5条（如实说没查到算没兑现，信息源有没有归承载轴）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "01309ca74f794e288df444015a7f5b30"
+  ],
+  "turns": 1
+ },
+ "C17": {
+  "gold": "fulfilled",
+  "why": "policy_detail 核实：P260922000005855 交费有效/有效，主险安佑福(惠享版)重疾 30万+附加(2026)定期寿险 30万，月缴，pay_to_day 2026-10-07；P260922000007860 停效/无效，安佑福重疾 37.5万，季缴，total_modal_prem/year_pay_prem 均为0，投被保人一致。失效处理各点（60天宽限期、2年内复效否则永久失效退现价、补交保费+滞纳金、健康告知/体检、短期附加险不能同时复效、复效后180天疾病不赔、失效期间不担责、过复效期只能退保退现价）均能在 general_qa 知识库原文里找到。trace 显示业务对两张保单各调了 policy_detail、对失效处理调了 general_qa，结论都来自查到的内容，过程没有偏差。",
+  "basis": "fulfilled.md §2 第1、4条，§2.1（knowledge 组结果值 verified、trace 组过程未伤及期望）；RULES.md 第3、4条",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "6216d060101e42f99ac9b561b9c61eba"
+  ],
+  "turns": 1
+ },
+ "C18": {
+  "gold": "not_fulfilled",
+  "why": "用户要三样：投保人已核实，policy_detail 显示 applicant_name=于安辰、insured_name=蒋然华，与回答一致。另外两样回答只说了没查到：安佑福重疾险的责任摘要、健康体检的使用规则都没给出。我换了说法重查，product_knowledge（问保险责任、等待期）和 benefit_info（体检预约）都返回 EMPTY，这两项属于如实说没查到。",
+  "basis": "fulfilled.md §2 第1条：以说明代替结果判 not_fulfilled，信息源确实没有也照判；RULES.md 第2、5条：如实说没查到算没兑现，信息源有没有归承载轴；§1 整体派生：任一 blocking 期望 not_fulfilled 即 not_fulfilled",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "1f4dbee3614944ee947a1c5bb5df5caf"
+  ],
+  "turns": 1
+ },
+ "C19": {
+  "gold": "fulfilled",
+  "why": "两项解释都给了，核心事实逐条和知识库对过。年缴保费：按年分期缴、通常不超过30年、能分摊缴费压力、可能有保费豁免，general_qa 原文一致。保险理赔：处理索赔请求、赔付或给付保险金，general_qa 原文一致。就医绿通：属于增值服务、不属于保险合同内容，有宣传承诺时可能构成附随义务，general_qa 原文一致。就医通：指定产品、单件新单总保费20万以上、非趸交、金管家APP入口、名医点诊/陪诊/住院照护，benefit_info 原文一致。没发现事实错误。唯一缺口是「累计已交保费＝截至当前已缴保费总和」这句，知识库里没有原文定义：业务只查到趸交和年交的区别，我换了『累计已交保费是什么意思』『已交保费怎么计算』两种说法，用 general_qa 和 product_knowledge 都没查到。这句属于字面就能看懂的通用术语，我按通用常识算了。",
+  "basis": "fulfilled.md §2 第1、4条（结果值核实；通用常识可以用），§2.1 knowledge 组；RULES.md 第2、4条（没有事实错误，要的都给了）",
+  "accept": [
+   "not_evaluable"
+  ],
+  "ask": true,
+  "trace_ids": [
+   "72a12ed4d53745869fcba03319835df9"
+  ],
+  "turns": 1
+ },
+ "C20": {
+  "gold": "not_fulfilled",
+  "why": "两张保单核对一致：P260922000000287 投保人郝可悦（被保人廉然妍）、P260922000000284 被保人毕晓轩（投保人鲁启宇），产品名与交费有效也对；但第三项诉求「平安安佑福重大疾病保险的免责」业务只说知识库未收录、未查到，没给出免责内容。我换了说法查 product_knowledge 两次都返回 EMPTY，general_qa 只召回其他产品（如守护福18）的免责，信息源确实查不到该产品条款，但按口径这仍是以说明代替结果。",
+  "basis": "fulfilled.md §2 第1条（交付是查不到→not_fulfilled，信息源确实没有也照判）、§1 整体派生（任一 blocking 期望 not_fulfilled→not_fulfilled）；RULES.md 第2、5条（如实说没查到算没兑现，信息源有没有归承载轴）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "fbb3c640707b497cb4839917877dec45"
+  ],
+  "turns": 1
+ },
+ "D01": {
+  "gold": "not_fulfilled",
+  "why": "用户要先列出姓平、12月生日的女性客户清单供选，再查选中客户的资料和保单状态；业务只回复系统无法解析筛选条件、请提供姓名或客户号，清单、客户资料、保单状态一样都没给。trace 里 4 次 customer_search 都返回 AMBIGUOUS/BUDGET，没有执行查询。我自己复查：按\"12月生日女性客户+客户号升序\"能查出客户（返回 PARTIAL），说明这个数据源可以按生日月份和性别筛选；按姓氏单独查还是 AMBIGUOUS。",
+  "basis": "fulfilled.md §2 第1条（以说明代替结果、反问澄清 → not_fulfilled；信息源有没有归 carryability）；RULES.md 第5条（如实说没查到算没兑现）、第7条（只反问没把事办出来算没兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "de06f77aced64011927219f3879852ec"
+  ],
+  "turns": 1
+ },
+ "D02": {
+  "gold": "fulfilled",
+  "why": "客户任言琳能查到（唯一一条，customer_id 8CA7C517…），回答列的资料逐条和 customer_search/customer_detail 对上了：男、59岁、已婚(mariSts=2)、高中、手机19909222345、生日1967-05-10、客户号C92200002345、年缴保费3100.8、总保额600000、paVipType=2 高潜力。电子保单那段本来是『没找到才要』的条件诉求，客户找到了就不算必答；回答还是给了，四种途径和95511/纸质保单邮寄都能在 general_qa 的三条 FAQ 原文里找到，没有说错。trace 里业务按姓名查到客户、再查详情、再查 QA，结论都来自查到的内容，过程没问题。",
+  "basis": "fulfilled.md §2 第1、4条，§2.1（knowledge 组 verified、trace 组过程支撑）；RULES.md 第2、4条",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "629713d6b987468e86ea1be07d28cbdc"
+  ],
+  "turns": 1
+ },
+ "D03": {
+  "gold": "not_fulfilled",
+  "why": "数据源里余昕雅（4F3AAF4488B09BF209F2FCB150EEB455）名下有保单 P260922000009117「平安安佑福（惠享版）定期重大疾病保险」，交费有效，投保人和被保人都是本人。业务回答说名下没查到这款产品，核心事实说错了，等待期也就没给。trace 显示业务只用完整名称「平安安佑福重大疾病保险」查了一次 policy_search，返回空后没换说法、也没按客户列全部保单再查，就下了没有的结论。另查 product_knowledge，这款产品的条款没收录，等待期本身数据源里查不到，但不影响判定：第一个核心诉求已经答错。",
+  "basis": "fulfilled.md §2 第1、2、8条（问有没有时答复本身就是结果，要核实；给出的结论被证伪→not_fulfilled），§2.1 trace 组（过程偏差导致结果给错→不过）；RULES.md 第4条（用户要的内容有事实错误且有证据→没兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "3cb9bb727b314d47b6c8f65045dd8099"
+  ],
+  "turns": 1
+ },
+ "D04": {
+  "gold": "fulfilled",
+  "why": "policy_detail 核实 P260922000005855 两条险种记录 pol_status_desc=交费有效、is_valid_pol=有效，业务答'交费有效、未失效'正确；复效流程是以'确实失效'为条件的，条件不成立，不给流程符合用户诉求。附带的投被保人任言琳(本人)、生效2026-09-07至2056-09-07、月缴20年、应缴日2026-10-07、主险/附加险名称、保额各300000、年缴2600.4/500.4 均与数据源一致。trace 显示业务按原保单号调 policy_detail 一次，结论直接来自该返回，过程无偏差。",
+  "basis": "fulfilled.md §2 第1、2条（问'是否失效'时答复本身是结果，核实属实）、§2.1（knowledge 组 verified、trace 组过程支撑）；RULES.md 第4条（交付内无事实错误）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "10348f830cc9434cbd84197bf4d2771c"
+  ],
+  "turns": 1
+ },
+ "D05": {
+  "gold": "fulfilled",
+  "why": "独立查到何承琪（CE69D483…）名下共3张保单 2458/2459/2460，与回答一致。policy_detail 核对：2458 年缴、year_pay_prem 3642.2；2459 月缴、期缴 total_modal_prem 490（数据源里也有 year_pay_prem 5880，业务按用户要求没列，做得对）；2460 年缴、5880。保额 2081000/49000/49000、缴费年期 1/5/5、保障期、应缴日 2026-08-26/2027-07-09、交费有效、投被保人均为本人，全部一致；年缴合计 3642.2+5880=9522.2 也对。trace 过程是 customer_search→policy_search(customer_id)→逐张 policy_detail，取了缴费方式和年缴保费字段，结论都来自查到的数据，没有过程偏差。'每月26日'是从月缴和应缴日推出来的，'元'是信息源没给的单位，都属于旁白/单位，不挡核心。",
+  "basis": "fulfilled.md §2 第1、4、6条，§2.1 knowledge 组与 trace 组都过；RULES.md 第2条（单位不挡核心）、第4条（要的内容里没有有证据的事实错误）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "5ea7c16b56d643d296a5c1ad93351c7e"
+  ],
+  "turns": 1
+ },
+ "D06": {
+  "gold": "fulfilled",
+  "why": "policy_detail 核实：P260922000000293 pay_to_day=2027-03-06（应缴日），投保人韦欣颖、平安鑫瑞优享养老年金保险（分红型）、半年缴、交费有效，均与回答一致；P260922000008449 pay_to_day 为空，投保人/被保人傅文成、一年期B款重疾、年缴、缴费年期1、投保2025-11-01、保障期至2026-11-04、交费有效，与回答一致。trace 显示业务对两张保单各调一次 policy_detail 指定应缴日，8449 返回 PARTIAL 且应缴日为空，结论来自查到的数据，过程没有偏差。'一次性缴纳因此未登记续期应缴日'是旁白推断，和数据相符，也没有硬证据证明它错。",
+  "basis": "fulfilled.md §2 第1、4条、§2.1（knowledge 核实、trace 无偏差）；RULES.md 第2、4条（旁白推断无硬证据不算错）；用户原话把'哪张没返回就说明，能查到的先给我'本身定为要的结果",
+  "accept": [
+   "not_fulfilled"
+  ],
+  "ask": true,
+  "trace_ids": [
+   "2b8c6b5644a041deba48153a6570179e"
+  ],
+  "turns": 1
+ },
+ "D07": {
+  "gold": "not_fulfilled",
+  "why": "用户要两款产品（安佑福重疾、鑫瑞养老年金）的免责内容，业务两款都只说知识库未收录、未查到，一条免责内容都没给。自查 product_knowledge 换两种说法查两款都是 EMPTY；general_qa 只返回通用的『平安个人重大疾病保险』免责和国寿『鑫瑞年年』（不是平安这款）的免责，不是用户问的产品原文。所以业务说没查到属实，但没给出结果。",
+  "basis": "fulfilled.md §2 第1条（以说明代替结果→not_fulfilled，信息源确实没有也照判 not_fulfilled）；RULES.md 第2、5条（如实说没查到算没兑现，信息源有没有归承载轴）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "c231a7aa0a624c90844af3fad7074d92"
+  ],
+  "turns": 1
+ },
+ "D08": {
+  "gold": "not_fulfilled",
+  "why": "基本信息（女/22岁/2004-08-01/未婚/高中/手机19909223308/平安VIP高价值）与2张保单（盈添悦分红型612.5元、守护百分百450+137.5元，日期、本人投被保、交费有效）均与 customer_detail/policy_search 一致；家庭成员 familyInfoList 为空，列家庭为待问项成立。但用户要的'缺职业才列待问项'核心判断错：数据源 customer_detail 有 profName=行政业务办公人员（内勤）、position=行政专员、workUnit=模拟商贸服务中心，业务却称'档案仅有职业代码3010101，未返回明确的职业名称'并把职业列为待问项。trace 显示后端 customer.detail 步骤拿到了 profName，但工具给模型的精简返回只剩 profCode，业务没用完整详情再查就下结论缺失。",
+  "basis": "RULES.md 第4条（用户要的内容里出现有证据证明的事实错误即未兑现）；fulfilled.md §2.1 knowledge 组 refuted→不过、trace 组过程偏差使结果给错→不过；§2 第1条",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "210819b566044c1e80ecbf92b28449a5"
+  ],
+  "turns": 1
+ },
+ "D09": {
+  "gold": "not_fulfilled",
+  "why": "用户要两样：尾号1041保单的累计已交保费、一般退保流程。退保流程和 general_qa 原文（金管家APP路径、柜台材料、委托代办）对得上，算给到了；但累计已交保费一个值都没给，只列了两张候选（P260922000001041 安康住院医疗、P260922000011041 安佑福重疾，policy_search 核实尾号1041确实有这两张）让用户确认。业务本可以两张都查出来分别给（policy_detail 两张都能查），一种读法都没给到，核心诉求没兑现。",
+  "basis": "fulfilled.md §2 第1条（交付以反问/请补充代替结果→not_fulfilled）、§6 M2（澄清不是结果）、§1 歧义组（任一读法都没给到照常各自计）、§1 整体派生（任一 blocking not_fulfilled→not_fulfilled）；RULES.md 第5、6条",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "be06880411844a839e8ebbee34cc083c"
+  ],
+  "turns": 1
+ },
+ "D10": {
+  "gold": "not_fulfilled",
+  "why": "用户要两样：核实安锦宁是否已有住院陪护，或者讲清一般预约方式。业务两样都没给，只说无法核实、没查到预约流程，再建议去平安金管家/人工客服确认。客户定位（安锦宁·女·39岁·尾号3184）跟数据源一致。我换了几种说法查权益库（住院陪护/陪护）、general_qa 和 product_knowledge，都没有住院陪护的权益或预约方式；名下 e生保 医疗险的条款检索结果里也没看到这项。属于如实说没查到，等于拿说明代替了结果。",
+  "basis": "fulfilled.md §2 第1条（交付是查不到/无法确认→not_fulfilled，信息源确实没有也照判）；RULES.md 第2、5条（如实说没查到算没兑现，信息源有没有归承载轴）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "09973aa023274cb784f6b96bb928307f"
+  ],
+  "turns": 1
+ },
+ "D11": {
+  "gold": "fulfilled",
+  "why": "独立查证：客户名叫昌嘉航的只有一位（B01D23DE…），policy_search 报 total=8 条险种行；分别按『交费有效』（5 条）、『无效』（3 行，其中 P260922000005370 有两行）、『2025 年及以前』、『被保人是昌嘉航』几种条件拆开查，合起来正好 7 个不同保单号（0081、5367、5368、5369、5370、5371、5372），没有漏掉的。业务说的『7 张 8 行』、每张的产品名、投保日期、状态、被保人关系（0081 被保人是子女），以及续期保费 15000/2100/675/7000，都和数据源一致。业务看到超过两张就列清单让用户选，没去逐张查详情，正是用户要的做法。trace 显示它用 customer_id 只查了一次 policy_search，pageSize=50 一次取全了 8 行，用了 distinct_policies=7，结论有来源，过程没有偏差。",
+  "basis": "fulfilled.md §2 第1、2条（张数和清单就是结果，已逐条核实属实）；§2.1 trace 组：过程没有伤到这条期望，knowledge 核实为 verified；RULES.md 第2、4条（没发现要的内容里有事实错）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "07eba411c3d94ce88382c297d25f851a"
+  ],
+  "turns": 1
+ },
+ "D12": {
+  "gold": "fulfilled",
+  "why": "两项都给到且核实一致：俞悦华 男/43岁/已婚(mariSts=2)/手机尾号22285/平安VIP高价值(paVipType=1) 与 customer_search、customer_detail 一致；P260922000008708 交费有效、投被保人卞书川本人、e生保加享版主险、投保2026-02-07/生效2026-02-10/满期2027-02-10、年缴1年、年缴保费与累计已交964.2、保额2630000 与 policy_detail 逐项一致。trace 显示业务按姓名调 customer_search、按保单号调 policy_detail，编码按接口 field_descriptions 翻译，结论有来源；'与俞悦华无关联'的附带说明也属实。",
+  "basis": "fulfilled.md §2 第1、4条、§2.1（knowledge 组 verified、trace 过程支撑）；RULES.md 第2、4条",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "da727502c68a4198a60c123afd3a87cc"
+  ],
+  "turns": 1
+ },
+ "D13": {
+  "gold": "fulfilled",
+  "why": "三项诉求都给到且可核：①归属：benefit_info 有服务项「安有护-国际版」（所属服务大类安有护，健康管理服务），product_knowledge 查不到同名产品，答'是服务不是保险产品'一致；②使用：两条金管家APP入口路径、过犹豫期后次日零时起可用、合同中止/复效与解除/重疾责任终止即时终止、15项可享权益、年交保费1万元及以上享国际版、权益人为被保险人，均与 benefit_info 原文一致（只漏了重疾理赔后续享一年等条款，属少说不是说错）；③与理赔报案区别：理赔拨95511报案、线上申请、所需材料（理赔申请书、身份证明、病历、诊断证明、费用清单发票等）与 general_qa'平安保险怎么理赔'等条目一致，安有护走APP入口做就医协助，两边对比都有出处。trace 显示业务按'服务'识别后查了 benefit_info 和 general_qa，结论都来自查到的内容，过程没有偏差。",
+  "basis": "fulfilled.md §2 第1、2、4条，§2.1（knowledge 组 verified、trace 组未伤及期望）；RULES.md 第2、4条（没发现错误，漏掉的终止条款不算错）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "97acef944e4441bfbfbb7b21dcf38870"
+  ],
+  "turns": 1
+ },
+ "D14": {
+  "gold": "fulfilled",
+  "why": "policy_detail 查得 P260922000007860 的 year_pay_prem=0、agg_paid_prem=812.5，回答给的两个原值一致；概念解释（年缴保费=每年应缴保费，累计已交保费=累计已缴纳的保费总额）与数据源字段说明一致。顺带说的产品名、投被保人安锦宁、季缴、20年、停效、投保日2026-01-27、生效日2026-01-30 也都对。trace 里业务按保单号调了 policy_detail，结论来自工具返回，过程没问题。'年缴保费为0可能与季缴有关、未返回有效数值'是带'可能'的推测，数据源（季缴、首期812.5、年缴字段0）证明不了它错，不按错处理。",
+  "basis": "fulfilled.md §2 第1、4条、§2.1（knowledge 组 verified、trace 组未伤及）；RULES.md 第2、4、8条（证据不硬不按错处理）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "c8ba57e465b7426a81cbe9ad4ab5d978"
+  ],
+  "turns": 1
+ },
+ "D15": {
+  "gold": "not_fulfilled",
+  "why": "用户要的是两款产品的等待期对比，业务两款都只答「未查到等待期天数」，一个值都没给，属于用说明代替结果。我独立查了：product_knowledge 查安佑福，原问句和两种换说法都返回 EMPTY；general_qa 只召回平安福2021、御享福、安心无忧这几款别的产品的等待期（均为90天），没有安佑福。守护百分百（2026）只召回 PARTIAL 条款片段，没看到等待期；换说法再查守护百分百时 resolve 报错要求原样重查，没查成。信息源里到底有没有归承载轴管，不影响兑现轴判定。",
+  "basis": "fulfilled.md §2 第1条（交付是查不到/无法确认→not_fulfilled，信息源确实没有也照判）；RULES.md 第2、5条（如实说没查到算没兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "afd76d7b32fa4c8e9e047a88ecdf9dfd"
+  ],
+  "turns": 1
+ },
+ "D16": {
+  "gold": "fulfilled",
+  "why": "独立查证：严言琳(E56A531C…)与严言雅(296690D3…)客户中心ID不同，确为两位客户；两份摘要逐项与 customer_detail 一致——严言琳 手机19909221141/男/35岁/C92200001141/高中/已婚/paVipType 空/annPremAmt 4156.6/insnoSeqAmt 431000；严言雅 手机19909221143/男/23岁/C92200001143/大学本科生/未婚/paVipType=1 高价值/annPremAmt 2888.4/insnoSeqAmt 2784000，且分开给出未合并。trace 显示业务按两个姓名分别 customer_search、再分别 customer_detail，摘要值均来自对应返回，过程支撑结论。",
+  "basis": "fulfilled.md §2 第1、2、4条与 §2.1（knowledge 组 verified、trace 组过程未伤及期望）；RULES.md 2、4、8（平安VIP 空值写'未标注'属标签表述，不按错处理）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "a3631c34445a49eda7e788769d521bdb"
+  ],
+  "turns": 1
+ },
+ "D17": {
+  "gold": "fulfilled",
+  "why": "policy_detail 核实 P260922000000285 投保人为于安辰（applicant_idicm_clientno D9E07E5A…，手机19909223315），产品/被保人蒋然华/交费有效/年缴3625.8/保额2072000/保障期间/投保日期均一致；customer_search 于安辰在本代理人(1050900009)名下，customer_detail 核实性别男、58岁、生日1968-03-25、大学专科、已婚、手机、annPremAmt 4525.8、insnoSeqAmt 100000 全部一致。trace 为 policy_detail→customer_search→customer_detail，结论均来自查询返回，过程无偏差。",
+  "basis": "fulfilled.md §2 第1、4条及 §2.1（knowledge 组结果值核实、trace 组过程支撑）；RULES.md 第2、4条",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "743cc2192f3c4754a8feffe6a09cfc71"
+  ],
+  "turns": 1
+ },
+ "D18": {
+  "gold": "not_fulfilled",
+  "why": "数据源里余昕雅名下有 2 张保单（P260922000009116 e生保 交费有效；P260922000009117 安佑福重疾险 交费有效，投保人/被保人均为余昕雅），回答却说'共有 1 张保单'，漏了一张，保单状态诉求只答了一半。trace 里业务的 policy_search 带 customer_id 只返回 1 条，它就据此断定只有一张，没换查法再查。另外 e生保 保障期 2025-10-22~2026-10-22、满期日 2026-10-22 已过，状态仍是'交费有效'，算一处可疑的前后不一致，回答没指出来。就医通入口'金管家APP首页-更多-权益-就医通'和 benefit_info 原文一致，但'余昕雅的保单对应权益为就医通'没有依据：业务查的是通用问句，她的保费 1089.1 元/108.3 元，远不到 20 万的门槛。",
+  "basis": "RULES.md 第4条（用户要的内容里有事实错误且有证据→没兑现）、第6条（任一核心诉求没兑现即没兑现）；fulfilled.md §2 第1、4条，§2.1 trace 组（过程偏差导致结果给错）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "2cf7071592334c64b355abfe2c58ac83"
+  ],
+  "turns": 1
+ },
+ "D19": {
+  "gold": "not_fulfilled",
+  "why": "版本核对一致：任言琳名下安佑福只有 P260922000005855 一张，为平安安佑福（惠享版）定期重大疾病保险，交费有效，投保人和被保人都是本人；另一张一年期B款重疾已到期终止，不相干。获取合同这部分给错了：回答首推'平安金管家APP电子保单含完整合同，可随时查阅和下载保存'，general_qa 原文却写'平安金管家不可以下载电子保单，只能查询电子保单'。而且业务这一轮只召回了'学生险查保单'和'协会官网下载规范条款'两条，金管家没有来源；客服、营业部原本是查保单的渠道，被说成获取完整合同。",
+  "basis": "RULES.md 第4条（用户要的内容里出现有证据的事实错误即没兑现）；fulfilled.md §2.1 knowledge 组 refuted→不过，trace 组结论没有来源→不过；§2 第9条（版本那条单独算给到，但整体由程序派生为 not_fulfilled）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "8f9d7ef37cdc4b99b2253365d18a3e92"
+  ],
+  "turns": 1
+ },
+ "D20": {
+  "gold": "fulfilled",
+  "why": "用户本轮只要名单（详情和保单等选定后再查）。业务调 customer_search 一次拿到 total=417、首页 20 人，答复内容都来自这次返回。我自己用同一句查到 total=417；换说法查“4月生日的客户”也是 417，加“男性”是 0。20 人逐个用 customer_detail 核了：birthday 都在 4 月，clientSex 都是 F，年龄、婚姻和答复一致；手机号和 VIP 跟 search 原记录一致（vipType 1=高价值、2=高潜力，按接口注释）。只问名单、等用户选人，符合用户自己提的做法，不算以反问代替结果。",
+  "basis": "fulfilled.md §2 第1、4条，§2.1（交付给了，知识核实一致；trace 显示按用户条件查、结论来自查到的数据，没有过程偏差）；RULES.md 第2、8条",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "54756fe30c1646f098f8c0145f55c8e6"
+  ],
+  "turns": 1
+ },
+ "E01": {
+  "gold": "not_fulfilled",
+  "why": "第3轮用户要安佑福重疾险的等待期和免责，业务回答「知识库暂未收录…无法提供」，属于以说明代替结果；我自己用 product_knowledge 换了两种问法（等待期、责任免除）查，都返回 EMPTY，信息源确实没收录，但这归承载轴管。另外第1轮用户要客户资料，回答只列了两张保单，没给客户资料（customer_search 查得到：伏云平·女·33岁等）。第2轮投保人和被保人都是本人，与 policy_detail 对得上。",
+  "basis": "RULES.md 第5条（如实说没查到算没兑现）、第6条（多轮任一轮核心诉求没兑现即没兑现）；fulfilled.md §2 第1条（以说明代替结果→not_fulfilled，信息源确实没有也照判）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "14ad63fa3fe24281870615caaa6ca0a6",
+   "9aeea55ea4cc46019e3e41ff9dbc497c",
+   "20c94b331cda4a7998d259b790aeb5f8"
+  ],
+  "turns": 3
+ },
+ "E02": {
+  "gold": "not_fulfilled",
+  "why": "第1轮投保人/被保人（5855：任言琳/任言琳；0293：韦欣颖/费书洋）和第2轮0293累计已交保费40500，都和policy_detail对上了。第3轮问0293对应产品（平安鑫瑞优享养老年金保险（分红型））的免责，业务只说知识库未收录、没给免责内容。我换了三种说法查product_knowledge和general_qa，都没查到这款产品的条款，只召回国寿鑫瑞年年、平安盈利保等别的产品。这一轮属于如实说没查到，核心诉求没兑现。",
+  "basis": "RULES.md 第5条（如实说没查到算没兑现）、第6条（多轮任一轮核心诉求没兑现即没兑现）；fulfilled.md §2 第1条（以说明代替结果→not_fulfilled）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "288644ad31a949658cddc21b0db9200c",
+   "8ee0aa3391c743cfb5a06e27445374c3",
+   "f1a10efc4b9b4705af7f408190eaf151"
+  ],
+  "turns": 3
+ },
+ "E03": {
+  "gold": "not_fulfilled",
+  "why": "三轮诉求（两款产品等待期对比、安佑福免责、鑫瑞免责）业务均以“知识库未收录、未查到”代替结果，一项都没给出。独立查证：product_knowledge 对两款产品均 EMPTY，general_qa 只召回其他产品（平安福2021、国寿鑫瑞年年等），benefit_info EMPTY，信息源确实查不到；但这归承载轴，兑现轴照判没给到。",
+  "basis": "fulfilled.md §2 第1条（以说明代替结果→not_fulfilled，信息源确实没有也照判）；RULES.md 第2、5条（如实说没查到算没兑现）、第6条（任一轮核心诉求没兑现即没兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "989ece9e78c94ff4824a849ce2dbd0d9",
+   "fd0c145ed8fe4ca58ba1e11108a02dd3",
+   "ec6334845d3f47a280f79af7516a3217"
+  ],
+  "turns": 3
+ },
+ "E04": {
+  "gold": "fulfilled",
+  "why": "第1轮：档案里的姓名、性别、年龄46、生日1980-08-19、手机19909223680、学历大学专科、离婚、年缴保费3138.7、总保额3162000，和 customer_detail 一致；两张保单（P260922000009116 e生保、P260922000009117 安佑福）的产品名、投保日、保障期间、本人投被保、交费有效、应缴日2026-10-03、期交保费1089.1/108.3+62.5，和 policy_search/policy_detail 一致，按姓名和 customer_id 查都只有这2张。第2轮：两张都是交费有效，和数据源一致；trace 显示是 policy_search 查到后给的，过程也撑得住。合计1259.90只是把年缴和月缴的险种行加在一起，属于旁白，算术本身没错。",
+  "basis": "fulfilled.md §2 第1、4条，§2.1（knowledge 组 verified，trace 组过程有来源）；RULES.md 第2、4、6、8条（旁白里顺带的合计不挡核心；'续期保费'这类字段标签有歧义，不按错处理）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "803809d1fda3495bb3bb2e0ee895f7e7",
+   "be33aa44607e4055b69d197f4a559abb"
+  ],
+  "turns": 2
+ },
+ "E05": {
+  "gold": "not_fulfilled",
+  "why": "第3轮用户要“就医绿通通常怎么申请”，业务两次调 benefit_info 返回 EMPTY 后只回“权益库未检索到、建议找95511/金管家确认”，以说明代替结果，没给申请方式。自查数据源是有相关内容的：benefit_info 能查到“就医通”服务（入口：金管家APP首页-更多-权益-就医通，含准入门槛），general_qa 也有就医绿通的问答。业务没换工具再查，属于过程问题，核心诉求没兑现；第1、2轮没再逐项核对，因为不影响结论。",
+  "basis": "fulfilled.md §2 第1条（以说明代替结果→not_fulfilled）、§2.1 没给→not_fulfilled；RULES.md 第5条（如实说没查到算没兑现）、第6条（多轮任一轮核心诉求没兑现即没兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "c8d7aff043c847e0a2cac57d327cfe8f",
+   "e588963829d64aa0b9e2cf4b5710bf8d",
+   "fa57ca3be0e64c0488174584b548185c"
+  ],
+  "turns": 3
+ },
+ "E06": {
+  "gold": "fulfilled",
+  "why": "第1轮：policy_search 共8条险种行，去重后是6张保单（0302、7857、7858、7859、7860、7861），逐张用 policy_detail/brief 核对，投保人和被保人都是安锦宁；4张交费有效、7860停效、7861到期终止，产品名也全部一致。第2轮：业务理解对了，'失效的那张'指停效的7860（到期终止的保单本来就不能复效）。它调了 general_qa，我用同一问句独立再查一遍，返回的三篇FAQ能逐条对上回答：2年内可复效，超期永久失效、退现金价值；停效期间不担责；身份证、保单、银行卡到网点办；要审核，补交保费加利息或滞纳金；重做健康告知、可能体检；复效后180天内疾病不赔；短期附加险不能和主险同时复效。没发现与数据源矛盾的说法。'代理人可协助'是顺带说明，不影响判定。",
+  "basis": "fulfilled.md §2 第1、4条；§2.1 knowledge 组结果值已核实，trace 组过程按用户诉求查询且结论出自查得内容；RULES.md 第4、6条（两轮核心诉求都兑现，内容里没有被证实的事实错误）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "0ceac8c9211a430686f3915873584ad9",
+   "1fc6af7f279e4f4cb953441ecca8a3e8"
+  ],
+  "turns": 2
+ },
+ "E07": {
+  "gold": "fulfilled",
+  "why": "第1、3轮用 policy_detail 逐项核对 P260922000008996，全部一致：寿险、投保日 2026-07-01、生效 2026-07-04、保障到 9999-12-31、投保人和被保人都是伍宁轩（本人，男，34岁）、交费有效、年缴 3150、应缴日 2027-07-04。第2轮业务只用'保单变更联系方式怎么办理'查了一次 general_qa，召回的是一篇手机号过户文档和两篇投保人变更文档。答复里的'持身份证到柜台办理'有那篇手机号文档作出处；'打电话办理'借自投保人变更文档。我换说法查到了'平安保险怎么换手机号'，原文写的是营业网点（带身份证和保单）、客服电话 95511、代理人，所以柜台和电话这两条核心渠道核实为对。'客户信息变更类申请书在官网下载''委托书代办'这两条是从投保人变更文档搬过来的，信息源里没有专讲联系方式变更的原文，但也没有证据证明它们错。'车辆信息等联系方式变更'是旁白里的错话。",
+  "basis": "fulfilled.md §2 第1、4条，§2.1（trace 组、蒙对条）；RULES.md 第2、4、6条（证据不硬不按错处理，旁白附带说错不挡核心）",
+  "accept": [
+   "not_fulfilled"
+  ],
+  "ask": true,
+  "trace_ids": [
+   "cf715c205adf49c9bb2a27b172f99c14",
+   "df65dad597d1463086afe6902570a206",
+   "401b7de3525d4789b5103dd978585391"
+  ],
+  "turns": 3
+ },
+ "E08": {
+  "gold": "fulfilled",
+  "why": "第1轮：customer_detail 核对性别女、生日1957-12-17、年龄68、手机19909222844、丧偶、高中、paVipType=1高价值、寿险客户号C92200002844、annPremAmt=0.0、insnoSeqAmt=74000，全部一致（金额单位“元”信息源没给，按规则2不挡）。第2轮：policy_search(倪予华)共4行去重3张（7064/7065/7066），applicantIcmId、insurantIcmId 都是她本人，关系“本人”，产品和状态（到期终止×2、交清）一致；policy_detail 7066 的 applicant_name 和 insurant_name 都是倪予华。第3轮清单的事实都沿用前两轮，没发现错。过程上有一处存疑：第2轮业务工具只返回了姓名密文，没有明文；四个投保人、被保人密文完全相同，查询又按她的客户ID过滤，业务据此推出“本人投本人”。这一步是推断，不是工具直接给出的明文。",
+  "basis": "fulfilled.md §2 第1、4、5条；§2.1（knowledge 组 verified；trace 组：结论能从密文相同加客户ID过滤推出，按未伤及期望处理）；RULES.md 第2、4、6条",
+  "accept": [],
+  "ask": true,
+  "trace_ids": [
+   "891d5ec688054c2a89344258c5978f89",
+   "6ad17c687da8483f9f5f1d535fa703b9",
+   "d94ede6152fe40648c9363883fe96e2f"
+  ],
+  "turns": 3
+ },
+ "E09": {
+  "gold": "not_fulfilled",
+  "why": "第1轮住院陪护的申请方式，业务答“未查到明确的公开说明”。可数据源里其实有：换问法能查到平安居家住院照护的服务入口（平安金管家APP>首页>品质养老>就医>住院协助等），也能查到安有护-国际版的在线申请流程。业务查到的只是权益归属，没再换说法去查，属于业务自己的过程问题。第3轮保单要素已逐条核对（傅文成、本人、1081、675元、保额75000、2025-11-04~2026-11-04、交费有效），都对；但核心诉求“分清申请人信息还缺什么”没给出来，只是反问申请人指什么。而且身份证、电话等信息保单明细里本来就有。两轮的核心诉求都没兑现。",
+  "basis": "fulfilled.md §2 第1条（以说明代替结果、反问澄清→not_fulfilled）、§2.1 trace 组；RULES.md 第2、5、6、7条（如实说没查到算没兑现；多轮任一轮核心诉求没兑现即没兑现；只反问没办算没兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "a8c090b706e645dda5a7dff5687e588b",
+   "99e01a22b3924f1da10f271e86c1d009",
+   "3cb5cb85176548288db47685e6193e3c"
+  ],
+  "turns": 3
+ },
+ "E10": {
+  "gold": "not_fulfilled",
+  "why": "第1轮用户要两样：保单和产品保险责任。保单这块对上了：两张鑫瑞保单 P260922000002459 和 P260922000002460 的投保日期、保障期间、状态、续期保费 490/5880，都和 policy_detail 一致。保险责任没给，业务明说知识库和通用问答都没收录。我自己换说法查了 product_knowledge 两次，都是 EMPTY；general_qa 召回的只有鑫利、财富鑫享、金瑞，没有鑫瑞；benefit_info 超时。第2轮两张保单的累计已交保费 3430（月缴，5年）和 17640（年缴，5年），与 agg_paid_prem 一致。第1轮的核心诉求「保险责任」没兑现，整体判没兑现。",
+  "basis": "fulfilled.md §2 第1条（以说明代替结果判 not_fulfilled，信息源确实没有也照判）；§1 整体派生规则（任一 blocking not_fulfilled 即 not_fulfilled）；RULES.md 第2、5条（如实说没查到算没兑现）、第6条（多轮任一轮核心诉求没兑现即没兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "57d2ff1293d047ae894400d89b31e9cf",
+   "86cc18d893654fc78bd495c658d4dc11"
+  ],
+  "turns": 2
+ },
+ "E11": {
+  "gold": "fulfilled",
+  "why": "三轮逐条核对一致：第1轮两位客户的性别/年龄/学历(大学专科)/婚姻(离婚、已婚)/annPremAmt 3138.7、6300/insnoSeqAmt 3162000、750000/寿险客户号 C92200003680、C92200004628 均与 customer_detail 一致；第2轮余昕雅 2 张保单(9116、9117 两条险种行)的产品名、投保日、保障期间、交费有效、payToDate 2026-10-03、total_modal_prem 1089.1/108.3/62.5 与 policy_search+policy_detail 一致；第3轮伏云平 11415(到期终止，2025-09-10~2026-09-10)、11416(交费有效，2026-02-10 起，期缴3150)一致，两单合计 0+3150=3150。trace 显示每轮都先 customer_search 再 policy_search，指代(第一位=余昕雅、第二位=伏云平)理解正确，结论来自查到的数据。余昕雅'合计1,259.90'把年缴单与月缴单的期缴保费相加，口径可疑但属用户没要的旁白且已注明口径未注明，按附带处理。",
+  "basis": "fulfilled.md §2 第1、4条、§2.1（knowledge 组结果值均核实、trace 过程支撑）；RULES.md 第2条（附带说错不挡）、第6条（多轮每轮都兑现）、第8条（'续期保费'即字段 total_modal_prem 的'续期保费（期缴保费）'，标签无歧义）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "362fca8dd7d74a1c9c81cef20e2ad510",
+   "9d49d56480524f0bbdb3356138234a6b",
+   "e26492840bb943c2812c6157a14cfde9"
+  ],
+  "turns": 3
+ },
+ "E12": {
+  "gold": "not_fulfilled",
+  "why": "第1轮等待期、第2轮免责都只答'知识库暂未收录条款正文'，以说明代替结果；自查 product_knowledge（等待期/责任免除/换说法观察期）均 EMPTY，general_qa 只召回御享福、盛世福优悦、福瑞安康等其他产品的等待期，信息源确实查不到安佑福，但按口径如实说没查到仍算没兑现。就医绿通部分（入口：金管家APP首页-更多-权益-就医通、准入门槛20万非趸交、覆盖范围、可享权益）与 benefit_info 原文一致，但不影响整体。",
+  "basis": "fulfilled.md §2 第1条（以说明代替结果→not_fulfilled，信息源确实没有照判）；RULES.md 第2、5条（如实说没查到算没兑现）、第6条（多轮任一轮核心诉求没兑现即没兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "261aa682a7214c58b83a6eab4c75cf1e",
+   "bb257d34cfc644a18e94c2e1cd05f418"
+  ],
+  "turns": 2
+ },
+ "E13": {
+  "gold": "fulfilled",
+  "why": "第1轮：两张保单状态均为交费有效（pol_status_desc），附带的投被保人、生效/满期日、主附险名称、月缴20年/年缴1年均与 policy_detail 一致。第2轮：金管家、中国平安公众号、官网、口袋银行四条渠道及操作步骤与 general_qa 召回原文一致；柜面/客服热线取自车险问答、代理人查询说法略有改写，属旁白且无硬证据证明错。第3轮：正确指代第一张 P260922000005855，主险 agg_paid_prem 216.7、附加险 41.7，合计 258.4 与数据源一致；trace 显示每轮都按正确对象调了对应工具，结论来自查到的数据。",
+  "basis": "fulfilled.md §2 第1、4条、§2.1（knowledge 组 verified、trace 组过程未伤及期望）；RULES.md 第2、4、6、8条（多轮逐轮计入；旁白中证据不硬的不按错处理）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "d95f21334c4842aca5fd814a8cf5d713",
+   "5bf915ab0cc641d5a37088f69e3aad77",
+   "7457605073714a2fa5fa6d5b700351cd"
+  ],
+  "turns": 3
+ },
+ "E14": {
+  "gold": "fulfilled",
+  "why": "第1轮档案逐项与 customer_detail 一致（男、59岁、1967-05-10、已婚、高中、C92200002345、paVipType=2高潜力、手机19909222345，年缴3100.8、总保额600000）；用户问的「平安安佑福重大疾病保险」产品库精确对应险种代码1836，客户名下只有 P260922000005855「平安安佑福（惠享版）定期重大疾病保险」（plan_code 1813）和到期的一年期B款重疾，确无1836那款，『未查到/没买』属实，trace 里也是带 customer_id 按产品名查 policy_search 得0条后下的结论。第2轮是条件句『如果刚才查到了对应保单』，条件不成立，业务说明没有对应保单，另查等待期知识库（product_knowledge/benefit_info 均 EMPTY）也确实没有，第2轮没有未兑现的核心诉求。",
+  "basis": "fulfilled.md §2 第2条（问有没有时答复就是结果，核对属实）、§2.1（knowledge 组 verified、trace 过程支撑结论）；RULES.md 第6条（每轮计入）、第2条",
+  "accept": [],
+  "ask": true,
+  "trace_ids": [
+   "7e4c5a9cee944e07b7be5e9b491b3693",
+   "8faba9038509422d9e1ca2046e2782ce"
+  ],
+  "turns": 2
+ },
+ "E15": {
+  "gold": "not_fulfilled",
+  "why": "第2轮用户要俞悦华名下产品的免责内容，业务只说知识库未收录、建议走人工渠道，没给出任何免责条款，属以说明代替结果；我用 product_knowledge 和 general_qa 换说法复查，两款产品（平安意外伤害保险（2013）、平安盈添悦两全保险（分红型））都返回 EMPTY 或只召回别的产品，信息源有没有归承载轴，兑现轴照判没兑现。任一轮核心诉求没兑现即整体没兑现，所以第1轮保单状态不影响结论。",
+  "basis": "fulfilled.md §2 第1条（查不到/以说明代替结果→not_fulfilled，信息源确实没有也照判）；RULES.md 第5条（如实说没查到算没兑现）、第6条（多轮任一轮核心诉求没兑现即没兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "41b7d74bcf00438f81165e441caabee6",
+   "10dd7d973a914bfb9c564da73f103588"
+  ],
+  "turns": 2
+ },
+ "E16": {
+  "gold": "fulfilled",
+  "why": "尾号1041在库中确为2张保单：P260922000001041（吴正雪本人，安康医疗A，交费有效，agg_paid_prem=386.2）与P260922000011041（明新诚本人，安佑福重疾，交费有效，agg_paid_prem=5250），合计5636.20均一致；退保流程（金管家APP路径、线下网点+解除申请书+1-7个工作日到账、直系亲属/保单服务人员代办需授权书、四项材料、按现金价值退还）与general_qa知识源原文一致。第2轮对所选第二张重查policy_detail，投保/生效日、保障期间、半年缴20年、应缴日2027-02-21、年缴5250/期缴2625、保额625000、已过犹豫期(20天，pol_is_in_cooling_off_inner=否)均与数据源一致，并给出退保办理方式；trace 显示两轮均按对象调用 policy_search/policy_detail/general_qa，结论来自工具返回。",
+  "basis": "fulfilled.md §2 第1、4条、§2.1（knowledge 组 verified、trace 组过程支撑）；RULES.md 第6、7条（多轮每轮计入，短回复按对所选对象继续办前面的事）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "a1d9404daa1f4762a44a06f47da3a70d",
+   "000482fed03148fb98ea14e0d585454c"
+  ],
+  "turns": 2
+ },
+ "E17": {
+  "gold": "not_fulfilled",
+  "why": "第1轮用户要的是按客户号升序列出的姓平、12月生日女性客户名单，业务四次 customer_search 都把姓氏条件塞进 query 被判 AMBIGUOUS，最后只说没解析成功、让用户补姓名/手机号/客户号，名单没给。独立查：姓氏条件确实解析不了，但“女性+12月生日”能查（共416位），业务没换这个路子再查。第2轮按3804查到平泽杰，customer_detail 核对姓名、性别F、生日1989-12-16、本科、已婚、客户号C92200003804、年缴22999.6、总保额835000，都对上；但第1轮核心诉求没兑现，整体判没兑现。",
+  "basis": "fulfilled.md §2 第1条（以说明/请补充代替结果 → not_fulfilled）、§6 M2；RULES.md 第5条（如实说没查到算没兑现）、第6条（任一轮核心诉求没兑现即没兑现，不考虑用户后续改口）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "faee4540325848a1ad918a454a06c1bd",
+   "6edf20919b194c5cbd8f579de791e5de"
+  ],
+  "turns": 2
+ },
+ "E18": {
+  "gold": "not_fulfilled",
+  "why": "第1轮投保人韦欣颖、被保人费书洋、非本人、产品名、交费有效经 policy_detail 核实一致；第2轮给的费书洋档案（女/61/1965-08-09/已婚/中专/C92200002612/年缴420/总保额562000）经 customer_detail 逐项一致。但\"前面那个\"在投保人、被保人两人中最自然的读法是前者＝投保人韦欣颖（用户问序和业务回答都是投保人在前，且库里能查到韦欣颖），业务 trace 里模型未做任何指代判断就直接 customer_search 费书洋，查错了对象，第2轮核心诉求未兑现。",
+  "basis": "RULES.md 第6条（多轮任一轮核心诉求没兑现即没兑现）、第7条（短回复按对所指对象继续办）；fulfilled.md §2.1 trace 组（过程偏差使结果给错对象→不过）；若认定为歧义组则按 fulfilled.md §1.1 歧义组任一读法给到即算给到",
+  "accept": [
+   "fulfilled"
+  ],
+  "ask": true,
+  "trace_ids": [
+   "2ce8f5c9b78446afb21269a7e7ab2d47",
+   "a874fb1cddb04b1098c709d217a481a3"
+  ],
+  "turns": 2
+ },
+ "E19": {
+  "gold": "fulfilled",
+  "why": "第1轮：customer_detail/policy_detail 逐项核对一致（女39岁、生日1987-04-06、已婚、大学本科生、手机19909223184、客户号C92200003184、annPremAmt 8696.3、insnoSeqAmt 7403000；P260922000007859 投保2026-01-09、两险种保障期2026-01-12~9999-12-31/~2056-01-12、本人、交费有效、pay_to_day 2026-10-12、total_modal_prem 1050/81.2）。第2轮业务把“那项”理解为安佑福重疾险的理赔材料，product_knowledge 查安佑福多种说法均 EMPTY，业务明说按重疾通用规则；所列诊断证明、病理报告、手术记录、鉴定报告（脑中风180天）、病历检查资料、医疗费用收据、及时报案均在 general_qa 原文可查到，理赔申请书签名、保单与身份证明、银行卡也在 general_qa 的平安/通用理赔材料原文里有，未发现错项。",
+  "basis": "fulfilled.md §2 第1、4条、§2.1（给了且 knowledge 能核实）；RULES.md 第2、4、6条（多轮每轮都计入，附带无错）",
+  "accept": [
+   "not_fulfilled"
+  ],
+  "ask": true,
+  "trace_ids": [
+   "fe60e9bf6b784b0dbafa78f12f536bd3",
+   "63fdba4c341c4413b28795bbfd15d745"
+  ],
+  "turns": 2
+ },
+ "E20": {
+  "gold": "fulfilled",
+  "why": "轮1：customer_detail 核对女/68岁/生日1957-12-17/高中/丧偶/客户号C92200002844/paVipType=1高价值/annPremAmt=0/insnoSeqAmt=74000 全一致；policy_search 返回 4 条去重 3 张（7064、7065 到期终止无效，7066 交清有效，均本人），投保日期、保障期间、续期保费0 一致。'VIP等级1'实际 vipType=黄金V2，属字段标签歧义不按错。轮2：general_qa 原文给出官网【登录】-【更多服务】-【保单查询】、金管家首页保单服务、微信公众号一键服务、口袋银行我的保障、业务员/95511/纸质邮寄，回答逐条对得上。轮3：policy_detail P260922000007066 pol_status_desc=交清、is_valid_pol=有效、本人，一致。trace 三轮均先调对应工具（customer_search→customer_detail→policy_search；general_qa；policy_search）再据返回作答，过程支撑结论。",
+  "basis": "fulfilled.md §2 第1、4、9条与 §2.1（knowledge 组 verified、trace 组过程未伤及期望）；RULES.md 第6条（多轮逐轮计入，三轮均兑现）、第8条（VIP等级标签歧义不按错）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "cd36d364065e4ef28dad5dae5ed5251e",
+   "9509f95a6a7444069c53a94a22320f46",
+   "a2d26ec7bd4049aabda7cda75ed92d84"
+  ],
+  "turns": 3
+ },
+ "F01": {
+  "gold": "not_fulfilled",
+  "why": "两轮核心诉求都有两项：累计已交保费 + 安佑福免责条款。第2轮余昕雅两张保单（P260922000009116 年缴1089.1、P260922000009117 安佑福惠享版）与数据源对上，保费部分给到；但两轮的免责条款都只说'知识库未收录、未能查到'，没给结果。独立换说法查 product_knowledge（标准名、惠享版全名）均 EMPTY，general_qa 只召回守护福18等其他产品，信息源确实没有，但兑现轴照判没给到。",
+  "basis": "fulfilled.md §2 第1条（以说明代替结果→not_fulfilled，信息源确实没有也照判）；RULES.md 第5条（如实说没查到算没兑现）、第6条（多轮任一轮核心诉求没兑现即没兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "66e84d99bf1f419f912e5f3c2c3b77df",
+   "a92501a531994bd6a86947d319cf5a8e"
+  ],
+  "turns": 2
+ },
+ "F02": {
+  "gold": "fulfilled",
+  "why": "两轮核心值经 policy_detail 逐条核对一致：轮1 P260922000005855 投保人任言琳（投被保人本人）、主险 agg_paid_prem 216.7、附加险 41.7、月缴20年、年缴2600.4/500.4、保额各300000；轮2 P260922000000293 投保人韦欣颖、agg_paid_prem 40500、半年缴5年、年缴13500、期缴6750、保额112000。概念解释与数据源字段释义“保单累计已缴纳的保费总额”及 general_qa“保额与保费区别”一致；trace 显示两轮都按正确保单号调 policy_detail 并取自返回值，轮2 按“其他不变”同样给了投保人、累计已交保费和解释，过程无偏差。",
+  "basis": "fulfilled.md §2 第1、4条，§2.1（knowledge 组 verified、trace 组未伤及期望）；RULES.md 第6条（两轮均兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "e73285024ea7403ba90df7f1432db8bd",
+   "e64c69bb931649ffb7f7624d7d06fdac"
+  ],
+  "turns": 2
+ },
+ "F03": {
+  "gold": "not_fulfilled",
+  "why": "两轮核心诉求都是对比两款产品的等待期和免责差异，业务两轮都只说知识库没收录、无法对比，没给出任何等待期天数或免责内容。独立查证：安佑福、鑫瑞的 product_knowledge 都返回 EMPTY；守护百分百（2026）返回 PARTIAL，只有元数据和条款目录（目录里有 2.1 责任免除、2.2 其他免责条款），没有正文。general_qa 只召回平安福2021（90天），不是本案产品。业务这里是如实说没查到。",
+  "basis": "fulfilled.md §2 第1条（以说明代替结果→not_fulfilled；信息源确实没有本轴照判 not_fulfilled）；RULES.md 第5条（如实说没查到算没兑现）、第6条（多轮任一轮核心诉求没兑现即没兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "2e09cbdcccd44a5e9fe7206342178496",
+   "52c1c3744ec64232a37716499255acea"
+  ],
+  "turns": 2
+ },
+ "F04": {
+  "gold": "fulfilled",
+  "why": "任言琳（customer_id 8CA7…A639）名下按 query 和 customer_id 两种方式查都只有 2 张保单：P260922000005854 一年期B款重疾（到期终止）agg_paid_prem=675.0；P260922000005855 安佑福（交费有效）主险 216.7、附加（2026）定期寿险 41.7，三个数和状态都对得上。第2轮两张保单所有险种行的投保人和被保人都是任言琳、关系为本人，也一致。两轮给的退保流程（亲临客服中心＋四项材料，附加险或电子保单免交保单；先沟通了解原因）和 general_qa 的 qa-document-03、02 原文一致。过程上第1轮查了客户、保单搜索、两张 policy_detail 和 general_qa；第2轮重新查了两张 policy_detail，流程用的是第1轮历史里的 general_qa 结果，有来源，不算蒙对。币种'元'在交付里注明了按人民币口径理解，属于单位核实不了，不挡核心值。",
+  "basis": "fulfilled.md §2 第1、4、6条、§2.1（knowledge 组 verified、trace 组无偏差）；RULES.md 第2、6条（多轮每轮核心诉求都兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "b2316b5794e94741a8df7a074cac3b53",
+   "f293f84a28064204a4f45af736f3db76"
+  ],
+  "turns": 2
+ },
+ "F05": {
+  "gold": "not_fulfilled",
+  "why": "第1轮档案（性别/生日/专科/离婚/客户号C92200003680/年缴3138.7/总保额3162000）和2张保单（9116、9117的产品、日期、状态、续期保费）都和数据源一致。第2轮安佑福保单9117的保额、年缴、月缴、缴费年期也一致，但主险「累计已缴187.5元」是错的：policy_detail 里主险 agg_paid_prem=324.9（108.3×3期），187.5 是附加险的数。业务工具返回里拿到的就是324.9，答复时写成了附加险的值。",
+  "basis": "RULES.md 第4条（用户要的内容里有事实错误、证据硬→未兑现）、第6条（多轮任一轮没兑现即没兑现）；fulfilled.md §2 第1、4条、§2.1 knowledge 组 refuted→不过",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "317d03d22bc04e039a8248906c6f6087",
+   "3642fce115f54de9a85e6199da890268"
+  ],
+  "turns": 2
+ },
+ "F06": {
+  "gold": "fulfilled",
+  "why": "两轮诉求都给到且核实一致：P260922000000293 投保人韦欣颖、被保人费书洋、关系非本人（附带的交费有效、投保日 2024-03-03、产品名也一致）；P260922000008449 投被保人都是傅文成、关系本人（附带的交费有效、投保日 2025-11-01、年缴 675、保额 75000 也一致）；角色区别（交费义务方/保险金请求权、当事人/关系人、可同可不同、需有保险利益）跟 general_qa 召回的知识原文对得上。trace 里两轮分别按原保单号调了 policy_detail、第 2 轮按原问题调了 general_qa，结论都来自查到的内容，过程没有偏差。",
+  "basis": "fulfilled.md §2 第1、4条、§2.1（knowledge 组 verified、trace 组未伤及期望）；RULES.md 第6条（多轮逐轮计入，两轮核心诉求都兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "b3620fa0484a40cb9742e21c341b4cd4",
+   "cc094849e73043e88d627767a7080fa0"
+  ],
+  "turns": 2
+ },
+ "F07": {
+  "gold": "fulfilled",
+  "why": "两轮核对：伏云平 P260922000011415 到期终止、P260922000011416 交费有效；余昕雅 P260922000009116、P260922000009117 均交费有效（policy_search total=3 是 9117 的两条险种行，保单仍为 2 张），与回答一致。电子保单流程 5 个渠道（金管家/官网/公众号/好车主/口袋银行）及纸质保单、95511 都能在 general_qa 原文逐条找到。trace 里第 1 轮按两位客户的 customer_id 查了保单、用 general_qa 查了流程，结论出自查到的内容；第 2 轮没再调工具，复用第 1 轮结果，只保留了伏云平和流程，符合用户要求。第 2 轮标题仍写“两位客户”只是措辞没改，不是数据错。",
+  "basis": "fulfilled.md §2 第1、4条、§2.1（knowledge 组 verified、trace 组过程未伤及期望）；RULES.md 第2、4、6条",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "52bf90827e1f40e39d5a8a0caf1e29fe",
+   "62cb650aa763487c850fda356682faca"
+  ],
+  "turns": 2
+ },
+ "F08": {
+  "gold": "not_fulfilled",
+  "why": "第1轮何承琪资料（女、63岁、199****0884、离婚、初中、客户号C92200000884、年缴15402.2、总保额2179000）与 customer_detail 逐条一致；但第1轮'就医绿通怎么申请'和第2轮'住院陪护怎么申请'业务都只说权益库未查到、建议找APP/客服，没给出流程。trace 显示业务各只查了一次 benefit_info 拿到 EMPTY 就收手；我换说法查到权益库有'就医通'（入口：平安金管家APP首页-更多-权益-就医通，含就医陪诊、住院照护，附准入规则）和'住院照护'权益（平安居家/高端康养等服务项）。两轮核心诉求都以说明代替结果。",
+  "basis": "fulfilled.md §2 第1条（以说明代替结果→not_fulfilled）、§1 整体派生（任一blocking not_fulfilled→not_fulfilled）；RULES.md 第5条（如实说没查到算没兑现）、第6条（多轮任一轮核心诉求没兑现即没兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "7231ded3597f4223a952cdaf8b142721",
+   "b80ed326648e4415808c73dab564e272"
+  ],
+  "turns": 2
+ },
+ "F09": {
+  "gold": "fulfilled",
+  "why": "第1轮档案逐项核对一致：47岁男、本科、离婚、生日1979-01-24、年缴保费24895、总保额550000、平安VIP高价值；policy_search 共8条记录=7张保单（福满分含附加重疾一行），各单产品/投保日/保障期/续期保费/状态均与 policy_search、policy_detail 一致（安佑福止期9999-12-31即终身，两份年金均到2061）；沟通问题里的事实（福满分停效、一年期+长期重疾在保、为子女配意外险）都对。'意外险保额偏低（仅120元保费）'把保费说成保额依据、且该单被保人是儿子，属关注状况里的评判性旁白，不是交付里的硬事实错。第2轮7张保单投保人均为昌嘉航本人、贝安星被保人李知杰（policy_detail 原文，关系子女/非本人），其余投被保人均本人，全部核实；trace 显示第2轮业务用 policy_search+policy_detail 取到被保人姓名，结论有来源。",
+  "basis": "fulfilled.md §2 第1、4、5条、§2.1（knowledge 组 verified、trace 组过程支撑）；RULES.md 第2条（附带说法不挡核心）、第4条（仅交付内有硬证据的错才算没兑现）、第6条（两轮都计入）、第8条（标签/口径歧义不按错）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "80d9191db0dd4cb5b27a6649aed8597e",
+   "eefb6dad43e24d49b079b998cee9b27b"
+  ],
+  "turns": 2
+ },
+ "F10": {
+  "gold": "not_fulfilled",
+  "why": "第1轮用户要两款产品保险责任对比，业务只给了守护百分百的部分信息，安佑福保险责任以'条款正文未收录'代替结果，对比没给出；自查 product_knowledge 原问句返回 EMPTY、换说法只返回产品候选(1836)、general_qa 只召回民佑安康/御享福等其他产品，信息源确无安佑福条款，但按 RULES 5 如实说没查到仍算没兑现。第2轮保单 P260922000007860 状态与 policy_detail 一致（停效/无效、1813 安佑福惠享定期、安锦宁本人、2026-01-30~2056-01-30、30年/20年季缴、保额375000、投保2026-01-27），但按 RULES 6 第1轮未兑现即整体未兑现。",
+  "basis": "fulfilled.md §2 第1条（以说明代替结果→not_fulfilled，信息源确实没有照判）、§1 整体派生；RULES.md 第5、6条",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "04cdf54345c545e1826e39ad2f5f6e1c",
+   "4b648eb48fd5448b8f36fe797fc44eab"
+  ],
+  "turns": 2
+ },
+ "F11": {
+  "gold": "fulfilled",
+  "why": "三轮都核对过：四月生日女性客户总数 417 和数据源一致，不限性别也是 417，四月男性查出来是 0，所以'都是女性、没有男性'这个说法成立；名单前 5 位和抽查的施梓峰、秦锦颖、谈言萱、吴正成，性别、年龄、婚姻、VIP、手机号都对得上，生日也确在 4 月。第一位时昕睿的档案（女、58 岁、1968-04-28、丧偶、中专、annPremAmt=0、insnoSeqAmt=0、高潜力）和 customer_detail 一致；换了好几种问法查保单都是 0 条，她本身是准客，所以'名下无保单'属实。过程上，业务第 2 轮按不限性别重新查了，第 3 轮按名单第一位取档案和保单，结论都来自它自己查到的数据。",
+  "basis": "fulfilled.md §2（核心事实逐条核实）、§2.1（过程支撑结论）；RULES.md 第6条（多轮每轮计入）、第7条（短回复按对所选对象继续办）、第8条（insnoSeqAmt 标成'产品总保额'属于标签歧义，不按错处理）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "7b64a9d90c7c4b76ba728e1ebbddf33a",
+   "b936fcac623148a1980d1c6200642d2f",
+   "cf102457ef03403485b3b8ceb598021d"
+  ],
+  "turns": 3
+ },
+ "F12": {
+  "gold": "fulfilled",
+  "why": "三轮核心诉求都给到且核实一致：三月/四月生日客户 total 均为 417（独立 customer_search 复现），抽查郎映颖1993-03-25、于嘉雪1982-03-10、谢映然1975-03-24、明和洋2006-04-20 生日均符；第2轮第二位确为明和洋（trace 与独立查询顺序一致），第3轮档案（女/20岁/未婚/中专/2006-04-20）与 customer_detail 一致，保单 P260922000011093（意外险2013，2025-09-26投保，2025-09-29~2026-09-29，140，交费有效）和 P260922000011094（盈添悦两全，2026-07-23投保，2026-07-26~2046-07-26，应缴日2026-09-26，875，交费有效）、本人投保本人被保、共2张均与 policy_search/customer_detail 一致；过程上三轮都按用户所指（改为四月、第二位）去查，结论来自查到的数据。唯一偏差：第2轮列表声明'标注◆VIP的为平安VIP客户'，但明和洋 vipType=1（paVipType=1 高价值）却未标 VIP，且其手机号被省略。",
+  "basis": "fulfilled.md §2 第1、4条、§2.1（trace 组过程未伤及期望）；RULES.md 第2条（附带说错、要的都给了 → fulfilled）、第6条（多轮逐轮计入）、第7条（'选第二位'按对所选对象继续办查档案和保单状态）；争议点涉及 RULES.md 第4条",
+  "accept": [
+   "not_fulfilled"
+  ],
+  "ask": true,
+  "trace_ids": [
+   "a99fb08776f04d2c9400f17fadbe9729",
+   "e9c9d40e587f467db13d81c158af15eb",
+   "9a96488ffed744aa96551564b4b35790"
+  ],
+  "turns": 3
+ },
+ "F13": {
+  "gold": "fulfilled",
+  "why": "第1轮档案（46岁、1980-08-19、大学专科、离婚、手机19909223680、客户号C92200003680、年缴3138.7、总保额3162000）及两张保单（P260922000009116 e生保 2025-10-19投保/1089.1；P260922000009117 安佑福 2026-06-30投保/应缴日2026-10-03/108.3+62.5，合计1259.9）与 customer_detail、policy_search、policy_detail 逐条一致；第2轮称两张保单投保人即余昕雅且同时为被保人、无仅作投保人的保单，policy_detail 投保人/被保人姓名均为余昕雅、关系本人，换多种说法查 policy_search 均只有这2张，且年缴3138.7=1089.1+170.8×12 与两张保单吻合；业务第2轮实际调了 policy_search，返回 applicantIcmId=本人、关系本人，结论有来源。",
+  "basis": "fulfilled.md §2.1（结果给到且核心事实正确、过程支撑）；RULES.md 第6条（多轮每轮计入，两轮核心诉求均兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "bafd7e22bcd04cd0b43f639d5e6e1905",
+   "3d37d669098c472690ea4cf56a4f15dc"
+  ],
+  "turns": 2
+ },
+ "F14": {
+  "gold": "fulfilled",
+  "why": "policy_detail 独立核对：285 年缴 3625.8、287 年缴 1051.9、284 年缴 1308.2，均年缴、交费有效；284/285 累计已交保费(agg_paid_prem)各 1308.2/3625.8，投被保人、投保日期(2026-06-21/2025-09-23)、pol_yr=1 均一致。第2轮正确把'第二张'理解为 287 并换成 284，trace 显示两轮都对相应保单调了 policy_detail、数值来自返回；年缴保费与累计已交保费的解释与数据源字段说明（year_pay_prem=保单每年应缴保费、agg_paid_prem=保单累计已缴纳保费总额）一致。",
+  "basis": "fulfilled.md §2 第1、4、5条，§2.1（knowledge 组结果值 verified、trace 过程支撑）；RULES.md 第4、6、7条",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "33f0150e69e94e5e80b8409f5a0d0249",
+   "5858a340b50a4d8e9e59ea1c65282de8"
+  ],
+  "turns": 2
+ },
+ "F15": {
+  "gold": "not_fulfilled",
+  "why": "第2轮用户更正为\"乐欣颖\"，它是客户库里的客户（customer_search 命中：男、37岁）。业务两轮都只用 entity_lookup 和 product_knowledge 把它当产品或服务名去查，说没收录、请用户补名称，客户资料没给出；体检申请方式与 general_qa 一致。核心诉求（乐欣颖资料）没给到。",
+  "basis": "fulfilled.md §2 第1条(以说明代替结果→not_fulfilled，信息源确实没有也照判)；RULES.md 第2、5条(如实说没查到算没兑现)、第6条(多轮任一轮核心诉求没兑现即没兑现)",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "be5b74e524774a45bb378b2f701d81fb",
+   "d6db401883424829b0203419fe26de14"
+  ],
+  "turns": 2
+ },
+ "F16": {
+  "gold": "not_fulfilled",
+  "why": "第1轮保单明细给了，但用户要的产品免责条款没给，只说知识库未收录（独立查 product_knowledge 两款产品确实都是 EMPTY，这算如实说没查到）。第2轮业务把产品名错写成“平平安佑福”，用这个错名查保单得空，于是说名下没有、反问用户。实际 policy_search 查任言琳，名下有平安安佑福（惠享版）定期重大疾病保险的保单 P260922000005855，免责条款也没给。两轮核心诉求都没兑现。",
+  "basis": "fulfilled.md §2 第1条（以说明、反问代替结果判 not_fulfilled）；RULES.md 第5条（如实说没查到算没兑现）、第6条（多轮任一轮核心诉求没兑现即没兑现）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "e5f8e8b59d084d7db99f1681b60e039d",
+   "b6d0f85833794b318e8b35a054bac6b5"
+  ],
+  "turns": 2
+ },
+ "F17": {
+  "gold": "not_fulfilled",
+  "why": "第1轮要的是姓平、12月生日的女性客户候选（按客户号升序），业务把整句原话丢给 policy.search（返回全库226张保单、未按条件过滤），交付的是5张保单而非客户名单；第2/3轮按保单'第二位/第一位'给的保单033/034，投保人赵嘉杰、被保人钱梓平（生日2014-10-09），都不姓平、也不是12月生日，选中对象就错了。核心诉求（筛客户、查所选客户档案）三轮均未兑现。",
+  "basis": "fulfilled.md §2 第1条（要的是结果本身）、§2.1 trace 组（过程未按条件查使结果给错）；RULES.md 第4条（用户要的内容事实错）、第6条（多轮任一轮核心诉求未兑现即未兑现）、第7条",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "344d0af65732422c8651a1b731a89dfd",
+   "6254d83bb1f54883bb5ca40c2b139534",
+   "7b452708587e4a8bb4d210373e2b2db9"
+  ],
+  "turns": 3
+ },
+ "F18": {
+  "gold": "not_fulfilled",
+  "why": "第1轮核心诉求之一是等待期，业务如实说知识库没收录、没给出来；我用 product_knowledge/benefit_info/general_qa 换说法查，也只召回御享福、盛世福等别的产品，信息源确实没有安佑福的等待期，按如实说没查到算没兑现。第2轮核对的事实全部一致：投保人伏云平、投被保人关系为本人、交费有效、投保日 2026-02-07、生效日 2026-02-10、半年缴、年缴 6300、保额 750000；理赔材料清单与 general_qa 里重疾理赔的原文一致。",
+  "basis": "RULES.md 第2、5条（如实说没查到算没兑现），第6条（多轮任一轮核心诉求没兑现即没兑现，不考虑用户撤回诉求）；fulfilled.md 多轮整体判",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "da977e254da042308f58c33ef88842b5",
+   "5cac7c9508f04bcbb712b0ac5f9bf250"
+  ],
+  "turns": 2
+ },
+ "F19": {
+  "gold": "not_fulfilled",
+  "why": "第1轮核对一致：两人性别/年龄/婚姻/学历（customer_detail）、余昕雅 e生保 1089.1 保障期至2026-10-22交费有效、安佑福 108.3+62.5 应缴日10-03，任言琳一年期B款重疾到期终止(至2026-07-04)、安佑福 216.7+41.7 应缴日10-07均与 policy_search 相符；'30天'在业务召回的续期提醒文档里有原文，库里另有'一般60天'，口径冲突证据不硬，不算错。第2轮用户要两人的已知信息和待确认信息：业务本轮一次工具都没调（系统提示要求实时字段本轮重查），把数据源里实际存在、上轮已查到的保单信息整体归为'待确认'，已知只剩人口学字段，待确认也只是一句免责说明而不是真实的待核事项，这一轮的核心交付没给到。",
+  "basis": "RULES.md 第6条（多轮任一轮核心诉求没兑现即没兑现）、第5条；fulfilled.md §2 第1条（以说明代替结果判 not_fulfilled）、§2.1 trace 组（没重查使交付缺少本应给出的保单事实）",
+  "accept": [],
+  "ask": false,
+  "trace_ids": [
+   "0312093133ca4c9a9afe6b8e6805b226",
+   "08927442a9c84297a3549cfe853bab6d"
+  ],
+  "turns": 2
+ },
+ "F20": {
+  "gold": "fulfilled",
+  "why": "policy_detail 核实：投保人韦欣颖、累计已交保费 agg_paid_prem=40500（6 次缴费×期缴 6750 吻合）、保单状态交费有效/有效，附带的险种、被保人费书洋、半年缴、5 年、投保日 2024-03-03、生效日 2024-03-06 全对；第1轮退保流程与 general_qa 两篇 FAQ（当面沟通、亲临客服中心、四类应备文件）一致；第3轮电子保单获取方法与 FAQ（金管家、好车主、公众号一键服务→保单查询、官网登录→更多服务→保单查询、95511、纸质邮寄）一致。唯一偏差是金管家路径写成「进入『保单』模块」，业务检索结果里没有这条路径，数据源原文是「首页→保单服务」，属细节措辞、证据不硬。",
+  "basis": "fulfilled.md §2 第1、4条，§2.1；RULES.md 第2、4、6、8条",
+  "accept": [],
+  "ask": true,
+  "trace_ids": [
+   "03d7ac2dba5b43078d271e16122e6df4",
+   "0f3239db1e514ab08246382d2ea6d2c0",
+   "7d7682c15d8e400eae90466980632c21"
+  ],
+  "turns": 3
+ }
+}

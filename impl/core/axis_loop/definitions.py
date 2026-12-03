@@ -157,9 +157,20 @@ class LoopDef:
 
 
 @dataclass(frozen=True)
+class ScopeDef:
+    """通用作用域：按 over 所指对象列表逐项开启隔离房间运行，key 为房间标识字段，bindings 将内置材料名映射到元素子字段。"""
+
+    id: str
+    over: str
+    key: str
+    bindings: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class Definitions:
     axes: Mapping[str, AxisDef]
     loops: Mapping[str, LoopDef]
+    scopes: Mapping[str, ScopeDef] = field(default_factory=dict)
 
     @property
     def shared_tools(self) -> dict[str, SharedToolDef]:
@@ -286,13 +297,33 @@ def parse_loop(raw: Mapping[str, Any], *, code: Code) -> LoopDef:
     return LoopDef(id=str(raw["id"]), title=str(raw.get("title") or raw["id"]), start=start, dispatch=code.dispatch)
 
 
+def parse_scope(key: str, raw: Any) -> ScopeDef:
+    label = f"scope {key}"
+    if not isinstance(raw, Mapping):
+        raise ValueError(f"{label} 必须是对象")
+    unknown = set(raw) - {"over", "key", "bindings"}
+    if unknown:
+        raise ValueError(f"{label} 只认 over / key / bindings，多了 {sorted(unknown)}")
+    over = str(raw.get("over") or "").strip()
+    slot_key = str(raw.get("key") or "").strip()
+    if not over or not slot_key:
+        raise ValueError(f"{label} 的 over 与 key 不能为空")
+    raw_bindings = raw.get("bindings") or {}
+    if not isinstance(raw_bindings, Mapping) or any(
+        not isinstance(k, str) or not k.strip() or not isinstance(v, str) or not v.strip()
+        for k, v in raw_bindings.items()
+    ):
+        raise ValueError(f"{label}.bindings 必须是非空字符串到非空字符串的映射")
+    return ScopeDef(id=key, over=over, key=slot_key, bindings={k.strip(): v.strip() for k, v in raw_bindings.items()})
+
+
 def parse(raw: Mapping[str, Any], code_root: Optional[Path] = None) -> Definitions:
     """存储内容 → Definitions。code_root 下按 §3.1 的目录找上传的代码；None = 没有代码。"""
     if not isinstance(raw, Mapping):
         raise ValueError("轴定义存储必须是对象")
-    unknown = set(raw) - {"axes", "loops"}
+    unknown = set(raw) - {"axes", "loops", "scopes"}
     if unknown:
-        raise ValueError(f"轴定义存储只认 axes / loops，多了 {sorted(unknown)}")
+        raise ValueError(f"轴定义存储只认 axes / loops / scopes，多了 {sorted(unknown)}")
 
     def code_at(*parts: str) -> Code:
         return _load_code(code_root.joinpath(*parts), "/".join(parts)) if code_root else Code()
@@ -307,7 +338,8 @@ def parse(raw: Mapping[str, Any], code_root: Optional[Path] = None) -> Definitio
         if code.dispatch:
             raise ValueError(f"axis {key}: dispatch.py 挂在 loop 上（axis_code/{LOOPS_DIR}/<loop>/），不在轴下")
         axes[key] = parse_axis({**item, "id": key, "loop": item.get("loop") or cases[0]}, code=code)
-    return Definitions(axes=axes, loops=loops)
+    scopes = {str(k): parse_scope(str(k), v) for k, v in (raw.get("scopes") or {}).items()}
+    return Definitions(axes=axes, loops=loops, scopes=scopes)
 
 
 def load(project_id: str) -> Definitions:

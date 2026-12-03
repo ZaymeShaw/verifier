@@ -5,7 +5,7 @@ from typing import Any
 
 from impl.core.live_schema_check import LiveSchemaCheck
 from impl.core.structured_output import dataclass_to_json_schema
-from impl.projects.llm_probe_loop.capability import resolve_capability
+from impl.projects.llm_probe_loop.capability import capability_case_outputs_selection, resolve_capability
 from impl.projects.llm_probe_loop.schema import LlmProbeExtractOutput, LlmProbeRequest
 
 REQUIRED_INPUT_FIELDS = ["body"]
@@ -56,6 +56,16 @@ class _ProbeLiveSchemaCheck(LiveSchemaCheck):
                 resolve_capability(data)
             except ValueError as exc:
                 errors.append(str(exc))
+        outputs_source = capability_case_outputs_selection(ref) if ref and not errors else ""
+        if outputs_source:
+            if from_trace:
+                errors.append(f"场景 {ref} 已选用 case_outputs 离线交付源，不能同时使用 from_trace")
+            else:
+                from impl.projects.llm_probe_loop.eval_axes.sources import load_case_outputs_source
+                try:
+                    load_case_outputs_source(outputs_source)
+                except ValueError as exc:
+                    errors.append(str(exc))
         if from_trace and ref and not errors:
             errors.extend(_from_trace_errors(ref))
         return errors

@@ -47,6 +47,9 @@ class Bridge(httpx.AsyncBaseTransport):
         self.schemas = {op["operationId"]: op["requestBody"]["content"]["application/json"]["schema"]
                         for item in spec["paths"].values() for method, op in item.items() if method == "post"}
         self.providers = providers
+        self.upstream_schemas = {op["operationId"]: op["x-upstream-request-schema"]
+                                 for item in spec["paths"].values() for method, op in item.items()
+                                 if method == "post" and "x-upstream-request-schema" in op}
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         try:
@@ -65,6 +68,8 @@ class Bridge(httpx.AsyncBaseTransport):
                     # This token lives only in this invocation, never in os.environ or .env.
                     context["token"] = await self.providers[name].token(self.client)
                 merge(body, resolve(op.inject_body, context, self.env))
+                if name in self.upstream_schemas:
+                    Draft202012Validator(self.upstream_schemas[name]).validate(body)
                 headers = {"Content-Type": "application/json", "Accept-Encoding": "identity"}
                 headers.update({key: render_text(value, context, self.env) for key, value in op.headers.items()})
                 if len(json.dumps(body).encode()) > MAX_BODY:
@@ -73,17 +78,25 @@ class Bridge(httpx.AsyncBaseTransport):
                 # Do not forward MCP transport auth or arbitrary incoming headers.
                 target = httpx.URL(op.url)
                 target = target.copy_merge_params(request.url.params)
-                raw = await request_json(self.client, request.method, str(target), json=body, headers=headers)
+                raw = await request_json(self.client, request.method, str(target), allow_sse=True, json=body, headers=headers)
                 return httpx.Response(200, json=raw)
         except asyncio.CancelledError:
             raise
         except TimeoutError:
             category = "upstream_timeout"
+        except httpx.TimeoutException:
+            category = "upstream_timeout"
+        except httpx.ConnectError:
+            category = "upstream_connection_failed: 无法连接上游服务，请检查服务是否启动及配置地址"
+        except httpx.RequestError:
+            category = "upstream_transport_error: 上游连接或传输失败"
         except UpstreamFailure as exc:
             category = str(exc)
         except Exception:
             category = "upstream_or_configuration_error"
-        return httpx.Response(502, json={"error": category})
+        # ToolError is intentionally visible even with mask_error_details=True.
+        # Expose only our fixed categories, never exception URLs/headers/bodies.
+        raise ToolError(category) from None
 
 
 class InputValidation(Middleware):
@@ -96,8 +109,13 @@ class InputValidation(Middleware):
         if validator is not None:
             try:
                 validator.validate(context.message.arguments or {})
-            except ValidationError:
-                raise ToolError("invalid_tool_arguments: 参数不符合工具 schema") from None
+            except ValidationError as exc:
+                path = "/" + "/".join(str(part).replace("~", "~0").replace("/", "~1") for part in exc.absolute_path)
+                missing = ""
+                if exc.validator == "required" and isinstance(exc.instance, dict):
+                    fields = [key for key in exc.validator_value if key not in exc.instance]
+                    missing = "；缺少字段 " + ", ".join(fields)
+                raise ToolError(f"invalid_tool_arguments: 参数不符合工具 schema；位置 {path}；规则 {exc.validator}{missing}") from None
         return await call_next(context)
 
 
@@ -113,8 +131,16 @@ class Runtime:
         self.upstream = httpx.AsyncClient(transport=transport, follow_redirects=False, trust_env=False, timeout=None)
         self.bridge = Bridge(settings, spec, self.upstream, providers, env)
         self.client = httpx.AsyncClient(base_url="http://openapi.invalid", transport=self.bridge)
+
+        def publish_body_schema(route, tool):
+            # Our supported operations have only JSON body arguments. FastMCP's
+            # parameter flattening can omit root constraints; use its public
+            # customization hook to advertise the exact schema we validate.
+            tool.parameters = copy.deepcopy(self.bridge.schemas[route.operation_id])
+
         self.server = FastMCP.from_openapi(openapi_spec=spec, client=self.client, name=settings.name,
-                                           validate_output=False, mask_error_details=True)
+                                           validate_output=False, mask_error_details=True,
+                                           mcp_component_fn=publish_body_schema)
         self.server.add_middleware(InputValidation(self.bridge.schemas))
 
     async def aclose(self):

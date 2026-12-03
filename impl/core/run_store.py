@@ -63,6 +63,14 @@ class LatestRunStore:
                         status TEXT NOT NULL, identities_json TEXT NOT NULL,
                         summary_json TEXT, error TEXT
                     );
+                    CREATE TABLE IF NOT EXISTS batch_execution (
+                        project TEXT PRIMARY KEY, job_id TEXT NOT NULL,
+                        concurrency INTEGER NOT NULL, pause_requested INTEGER NOT NULL DEFAULT 0
+                    );
+                    CREATE TABLE IF NOT EXISTS batch_checkpoints (
+                        project TEXT NOT NULL, job_id TEXT NOT NULL, request_index INTEGER NOT NULL,
+                        run_json TEXT NOT NULL, PRIMARY KEY(project, job_id, request_index)
+                    );
                     CREATE TABLE IF NOT EXISTS axis_clustering (
                         project TEXT PRIMARY KEY, criteria TEXT NOT NULL, criteria_version INTEGER NOT NULL,
                         data_revision TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'idle',
@@ -116,19 +124,22 @@ class LatestRunStore:
         return result
 
     def _batch(self, db, project):
-        batch = db.execute("SELECT * FROM current_batches WHERE project=?", (project,)).fetchone()
-        if batch and batch["status"] in ("pending", "running") and not _alive(batch["owner_pid"]):
+        query = """SELECT b.*,e.concurrency,e.pause_requested FROM current_batches b
+                   LEFT JOIN batch_execution e ON e.project=b.project AND e.job_id=b.job_id WHERE b.project=?"""
+        batch = db.execute(query, (project,)).fetchone()
+        if batch and batch["status"] in ("pending", "running", "pausing") and not _alive(batch["owner_pid"]):
             error = "运行服务已中断；已完成结果保留，未完成用例需手动重跑。"
             db.execute("UPDATE current_batches SET status='failed',error=? WHERE project=?", (error, project))
-            db.execute("UPDATE current_cases SET status='error',error=? WHERE project=? AND status='running' AND run_json IS NULL", (error, project))
+            db.execute("UPDATE current_cases SET status='error',error=? WHERE project=? AND request_key LIKE ? AND run_json IS NULL", (error, project, batch['job_id'] + ':%'))
+            db.execute("DELETE FROM batch_checkpoints WHERE project=? AND job_id=?", (project, batch['job_id']))
             self._mark_progress(db, project, 'batch', batch['job_id'], 'failed', error)
-            batch = db.execute("SELECT * FROM current_batches WHERE project=?", (project,)).fetchone()
+            batch = db.execute(query, (project,)).fetchone()
         return batch
 
     def _require_idle(self, db, project):
         batch = self._batch(db, project)
-        if batch and batch["status"] in ("pending", "running"):
-            raise WorkspaceBusy("该项目有批次正在运行，请等完成后再清空、替换候选区或重跑。")
+        if batch and batch["status"] in ("pending", "running", "pausing", "paused"):
+            raise WorkspaceBusy("该项目有未结束批次，请继续并完成后再清空、替换候选区或重跑。")
 
     def _invalidate_clustering(self, db, project):
         db.execute("""UPDATE axis_clustering SET data_revision=?,result_json=NULL,
@@ -140,6 +151,8 @@ class LatestRunStore:
         db.execute("DELETE FROM task_progress WHERE project=? AND kind='batch'", (project,))
         db.execute("DELETE FROM current_cases WHERE project=?", (project,))
         db.execute("DELETE FROM current_batches WHERE project=?", (project,))
+        db.execute("DELETE FROM batch_execution WHERE project=?", (project,))
+        db.execute("DELETE FROM batch_checkpoints WHERE project=?", (project,))
         db.executemany("INSERT INTO current_cases(project,position,case_json,source) VALUES(?,?,?,?)",
                        [(project, i, _json(case), source) for i, case in enumerate(cases)])
 
@@ -154,12 +167,14 @@ class LatestRunStore:
             self._invalidate_clustering(db, project)
             db.execute("DELETE FROM task_progress WHERE project=? AND kind='batch'", (project,))
             db.execute("DELETE FROM current_batches WHERE project=?", (project,))
+            db.execute("DELETE FROM batch_execution WHERE project=?", (project,))
+            db.execute("DELETE FROM batch_checkpoints WHERE project=?", (project,))
             if keep_cases:
                 db.execute("UPDATE current_cases SET request_key=NULL,status='pending',error=NULL,run_json=NULL WHERE project=?", (project,))
             else:
                 db.execute("DELETE FROM current_cases WHERE project=?", (project,))
 
-    def start(self, project, job_id, cases, pool_indexes=None):
+    def start(self, project, job_id, cases, pool_indexes=None, *, concurrency=1):
         """独立调用替换候选区；提供 pool_indexes 时仅重跑现有候选区中指定行。"""
         with self._db() as db:
             self._require_idle(db, project)
@@ -179,18 +194,83 @@ class LatestRunStore:
             for identity in identities:
                 identity['execution_id'] = _wire(identity['request_key'])
             self._invalidate_clustering(db, project)
+            db.execute("DELETE FROM batch_checkpoints WHERE project=?", (project,))
             for identity in identities:
-                db.execute("UPDATE current_cases SET request_key=?,status='running',error=NULL,run_json=NULL WHERE project=? AND position=?",
+                db.execute("UPDATE current_cases SET request_key=?,status='pending',error=NULL,run_json=NULL WHERE project=? AND position=?",
                            (identity["request_key"], project, identity["pool_index"]))
             db.execute("INSERT OR REPLACE INTO current_batches(project,job_id,owner_pid,status,identities_json) VALUES(?,?,?,'running',?)",
                        (project, job_id, os.getpid(), _json(identities)))
+            db.execute("INSERT OR REPLACE INTO batch_execution(project,job_id,concurrency) VALUES(?,?,?)", (project, job_id, concurrency))
             self._start_progress(db, project, 'batch', job_id, 'executing_cases', '正在执行用例', completed=0, total=len(cases))
             return identities
 
-    def save_run(self, project, job_id, identity, run):
+    def _require_batch(self, db, project, job_id):
+        batch = self._batch(db, project)
+        if not batch or batch['job_id'] != job_id:
+            raise WorkspaceConflict('批次不存在或已被替换，请刷新页面')
+        return batch
+
+    def claim_case(self, project, job_id, index):
+        """领取与暂停共用数据库事务；只有已领取的案例可以越过暂停边界。"""
+        with self._db() as db:
+            batch = self._require_batch(db, project, job_id)
+            if batch['status'] != 'running':
+                return False
+            cursor = db.execute("""UPDATE current_cases SET status='running'
+                                WHERE project=? AND request_key=? AND status='pending' AND run_json IS NULL""",
+                                (project, f'{job_id}:{index}'))
+            if cursor.rowcount != 1:
+                raise WorkspaceConflict('案例已被领取或完成，不能重复执行')
+            return True
+
+    def pause(self, project, job_id):
+        with self._db() as db:
+            batch = self._require_batch(db, project, job_id)
+            if batch['status'] != 'running':
+                return  # 重复请求及已结束任务只返回实际状态。
+            db.execute("UPDATE batch_execution SET pause_requested=1 WHERE project=? AND job_id=?", (project, job_id))
+            pending = db.execute("SELECT COUNT(*) FROM current_cases WHERE project=? AND request_key LIKE ? AND status='pending' AND run_json IS NULL",
+                                 (project, job_id + ':%')).fetchone()[0]
+            if pending:
+                db.execute("UPDATE current_batches SET status='pausing' WHERE project=?", (project,))
+                self._mark_progress(db, project, 'batch', job_id, 'pausing', '暂停中，等待已领取的案例完成')
+
+    def mark_paused(self, project, job_id):
+        with self._db() as db:
+            batch = self._require_batch(db, project, job_id)
+            running = db.execute("SELECT COUNT(*) FROM current_cases WHERE project=? AND request_key LIKE ? AND status='running' AND run_json IS NULL",
+                                 (project, job_id + ':%')).fetchone()[0]
+            if batch['status'] != 'pausing' or running:
+                raise WorkspaceConflict('仍有案例执行中，不能标记已暂停')
+            db.execute("UPDATE current_batches SET status='paused' WHERE project=?", (project,))
+            self._mark_progress(db, project, 'batch', job_id, 'paused', '已暂停，可继续剩余案例')
+
+    def resume(self, project, job_id):
+        """只有取得 paused → running 转换的调用方获得启动权。"""
+        with self._db() as db:
+            batch = self._require_batch(db, project, job_id)
+            if batch['status'] != 'paused':
+                return None
+            options = db.execute("SELECT concurrency FROM batch_execution WHERE project=? AND job_id=?", (project, job_id)).fetchone()
+            if options is None:
+                raise WorkspaceConflict('缺少原批次执行参数，无法继续')
+            identities = json.loads(batch['identities_json'])
+            rows = {row['request_key']: row for row in db.execute(
+                "SELECT * FROM current_cases WHERE project=? AND request_key LIKE ?", (project, job_id + ':%'))}
+            cases = [json.loads(rows[i['request_key']]['case_json']) for i in identities]
+            completed = {row['request_index']: json.loads(row['run_json']) for row in db.execute(
+                "SELECT request_index,run_json FROM batch_checkpoints WHERE project=? AND job_id=?", (project, job_id))}
+            saved = {i['request_index'] for i in identities if rows[i['request_key']]['run_json'] is not None}
+            if saved != set(completed):
+                raise WorkspaceConflict('完整案例检查点不齐，无法保持原汇总口径')
+            db.execute("UPDATE current_batches SET status='running',owner_pid=? WHERE project=?", (os.getpid(), project))
+            self._mark_progress(db, project, 'batch', job_id, 'executing_cases', '继续执行剩余案例')
+            return cases, options['concurrency'], identities, completed
+
+    def save_run(self, project, job_id, identity, run, *, checkpoint=None):
         with self._db() as db:
             batch = self._batch(db, project)
-            if not batch or batch["job_id"] != job_id or batch["status"] != "running":
+            if not batch or batch["job_id"] != job_id or batch["status"] not in ("running", "pausing"):
                 raise ValueError("批次已结束或被替换，拒绝写入过期结果")
             result = {**run, **identity}
             cursor = db.execute("UPDATE current_cases SET run_json=?,status=?,error=? WHERE project=? AND position=? AND request_key=?",
@@ -198,22 +278,26 @@ class LatestRunStore:
                                  identity["pool_index"], identity["request_key"]))
             if cursor.rowcount != 1:
                 raise ValueError("运行结果不属于当前候选区")
+            if checkpoint is not None:
+                db.execute("INSERT OR REPLACE INTO batch_checkpoints VALUES(?,?,?,?)",
+                           (project, job_id, identity['request_index'], _json(checkpoint)))
             done = db.execute("SELECT COUNT(*) FROM current_cases WHERE project=? AND request_key LIKE ? AND run_json IS NOT NULL",
                               (project, job_id + ':%')).fetchone()[0]
             total = len(json.loads(batch['identities_json']))
             self._mark_progress(db, project, 'batch', job_id,
-                                'finalizing' if done == total else 'executing_cases',
+                                'finalizing' if done == total else ('pausing' if batch['status'] == 'pausing' else 'executing_cases'),
                                 '用例已全部返回，正在汇总批次' if done == total else f'已保存 {done}/{total} 条用例结果', completed=done)
             self._invalidate_clustering(db, project)
 
     def finish(self, project, job_id, summary=None, error=None):
         with self._db() as db:
             if error:
-                db.execute("UPDATE current_cases SET status='error',error=? WHERE project=? AND status='running' AND run_json IS NULL AND request_key LIKE ?",
+                db.execute("UPDATE current_cases SET status='error',error=? WHERE project=? AND run_json IS NULL AND request_key LIKE ?",
                            (error, project, job_id + ":%"))
             db.execute("UPDATE current_batches SET status=?,summary_json=?,error=? WHERE project=? AND job_id=?",
                        ("failed" if error else "completed", _json(summary) if summary is not None else None, error, project, job_id))
             self._mark_progress(db, project, 'batch', job_id, 'failed' if error else 'completed', error or '批次已完成')
+            db.execute("DELETE FROM batch_checkpoints WHERE project=? AND job_id=?", (project, job_id))
 
     def batch_progress(self, project):
         """只读轻量批次状态，不在轮询中加载整批 Trace/输出。"""
@@ -242,7 +326,10 @@ class LatestRunStore:
                 identities = json.loads(batch["identities_json"])
                 keys = {i["request_key"] for i in identities}
                 header = {"project_id": project, "job_id": batch["job_id"], "status": batch["status"],
+                          "concurrency": batch['concurrency'], "pause_requested": bool(batch['pause_requested']),
                           "total": len(identities), "done": sum(r["request_key"] in keys for r in runs),
+                          "running": sum(r['request_key'] in keys and r['run_json'] is None and r['status'] == 'running' for r in rows),
+                          "pending": sum(r['request_key'] in keys and r['run_json'] is None and r['status'] == 'pending' for r in rows),
                           "bindings": identities, "error": batch["error"],
                           "progress": self._progress(db, project, 'batch', batch['job_id']),
                           "summary": json.loads(batch["summary_json"]) if batch["summary_json"] else None}

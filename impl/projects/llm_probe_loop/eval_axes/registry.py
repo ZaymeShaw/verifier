@@ -26,7 +26,12 @@ class AxisInfo:
         """白名单读 trace 存档（case.trace）的轴。"""
         return any(m == "case.trace" or m.startswith("case.trace.") for m in (*self.axis.materials, *self.axis.resources))
 
-    def describe(self) -> dict[str, Any]:
+    @property
+    def requires_case_criteria(self) -> bool:
+        """白名单读单题标准（case.criteria）的轴。"""
+        return any(m == "case.criteria" or m.startswith("case.criteria.") for m in (*self.axis.materials, *self.axis.resources))
+
+    def describe(self, scopes: tuple[str, ...] = ()) -> dict[str, Any]:
         """与 llm_probe 的类型声明同形（资料页 / live 页按 type_id 取）：说明正文第一句当 summary；
         场景描述框：模型执行的轴都有（本轴描述槽位，spec/alg/axis_loop.md §2.5），程序执行的没有。"""
         a = self.axis
@@ -39,7 +44,9 @@ class AxisInfo:
                 "trigger_when": {"axis": a.trigger.axis, "verdict_in": list(a.trigger.verdict_in)} if a.trigger else None,
                 "inputs": [{"source": m} for m in (*a.materials, *a.resources)],
                 "scenario_fields": [{"name": "description", "required": False}] if not a.automatic else [],
-                "requires_business_trace": self.requires_business_trace}
+                "available_scopes": list(scopes),
+                "requires_business_trace": self.requires_business_trace,
+                "requires_case_criteria": self.requires_case_criteria}
 
 
 def definitions() -> Definitions:
@@ -69,4 +76,5 @@ AXIS_TYPES: Mapping[str, AxisInfo] = _Lazy()
 def describe_axis_types() -> list[dict[str, Any]]:
     # 展示只读声明，不加载评测执行代码（checks / synth / dispatch）。
     metadata = parse(json.loads(store_path(PROJECT).read_text(encoding="utf-8")))
-    return [AxisInfo(key, axis.title, axis.role, axis).describe() for key, axis in metadata.axes.items()]
+    scopes = tuple(metadata.scopes)
+    return [AxisInfo(key, axis.title, axis.role, axis).describe(scopes) for key, axis in metadata.axes.items()]

@@ -112,6 +112,18 @@ def _axis_note(case: Case, context: Mapping) -> str:
     return expand_sources(case.notes.get(context.get("axis") or "") or "", material_catalog=True)[0]
 
 
+def _criteria(case: Case, _: Mapping) -> str:
+    """场景选用的单题标准源（case_criteria）中，按当前 case_id 精确命中的标准文本；未选或未登记该题返回空串。"""
+    sel = case.scenario.get("case_criteria") if isinstance(case.scenario, Mapping) else None
+    source_name = str((sel or {}).get("source") or "").strip() if isinstance(sel, Mapping) else ""
+    cid = str(getattr(case.trace, "case_id", "") or "").strip()
+    if not source_name or not cid:
+        return ""
+    from .sources import load_case_criteria_source
+
+    return load_case_criteria_source(source_name).cases.get(cid, "")
+
+
 def _knowledge(case: Case, _: Mapping) -> dict[str, Any]:
     catalog, outline = union_catalog(case.notes.values())
     keep = ("uri", "title", "description", "notes", "doc_count")
@@ -145,5 +157,6 @@ def registry() -> Registry:
                  resources=_trace_resources),
         Material("scenario.evidence", obj(knowledge={"type": "boolean"}, trace={"type": "boolean"}),
                  "场景配了哪类证据：knowledge = 选用了知识源；trace = 选用了 trace 源", _evidence),
+        Material("case.criteria", TEXT, "本题特定评测标准（取自场景选用的单题标准源，未登记的题为空字符串）", _criteria),
         Material("axis.note", TEXT, "场景对当前这个轴写的描述", _axis_note),
     ])

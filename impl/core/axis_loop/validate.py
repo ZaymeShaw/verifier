@@ -150,11 +150,53 @@ def _wait_cycle(defs: Definitions) -> Optional[list[str]]:
     return None
 
 
+def _check_scopes(defs: Definitions, registry: Registry) -> list[str]:
+    errors: list[str] = []
+    for name, scope in defs.scopes.items():
+        label = f"scope {name}"
+        try:
+            over_entry = parse_entry(scope.over)
+        except ValueError as exc:
+            errors.append(f"{label}.over: {exc}")
+            continue
+        if over_entry.space not in (*BUILTIN_SPACES, RESULT_SPACE) or over_entry.name.startswith("axis."):
+            errors.append(f"{label}.over 必须指向 case.* / scenario.* / result.*，实际是 {scope.over!r}")
+            continue
+        schema = _material_schema(over_entry.name, defs, registry)
+        if schema is None:
+            errors.append(f"{label}.over: {over_entry.name} 不在注册表或轴定义里")
+            continue
+        if problem := paths.check_schema(schema, over_entry.path):
+            errors.append(f"{label}.over: {problem}")
+            continue
+        leaf = paths.leaf_schema(schema, over_entry.path)
+        item_schema = (leaf.get("items") or {}) if leaf.get("type") == "array" else {}
+        if leaf.get("type") != "array" or item_schema.get("type") != "object":
+            errors.append(f"{label}.over 的末端必须是元素为 object 的列表（array[object]）")
+            continue
+        item_props = item_schema.get("properties") if isinstance(item_schema.get("properties"), Mapping) else {}
+        if scope.key not in item_props:
+            errors.append(f"{label}.key {scope.key!r} 不在 {scope.over} 元素字段里（可用：{sorted(item_props)}）")
+        for mat_name, field_path in scope.bindings.items():
+            if mat_name.startswith("axis.") or registry.get(mat_name) is None:
+                errors.append(f"{label}.bindings: {mat_name!r} 必须是已注册的非 axis.* 内置材料")
+                continue
+            try:
+                parsed = paths.parse(field_path)
+            except ValueError as exc:
+                errors.append(f"{label}.bindings[{mat_name!r}]: {exc}")
+                continue
+            if problem := paths.check_schema(item_schema, parsed):
+                errors.append(f"{label}.bindings[{mat_name!r}]: {problem}")
+    return errors
+
+
 def check_definitions(defs: Definitions, registry: Registry) -> list[str]:
     errors: list[str] = []
     if cycle := _wait_cycle(defs):
         where = " -> ".join(f"{k}（{defs.axes[k].loop}）" for k in cycle)
         errors.append("依赖会卡死（谁都在等下一个，绕回了自己）：" + where)
+    errors += _check_scopes(defs, registry)
     for key, axis in defs.axes.items():
         label = f"axis {key}"
         props = axis.output.get("properties") or {}
@@ -208,19 +250,83 @@ def scenario_warnings(defs: Definitions, enabled: Sequence[str], selected: Itera
     return [f"场景选用了 {cat} 类信息源，但没有启用的轴用它" for cat in sorted(set(selected) - used)]
 
 
-def check_scenario(defs: Definitions, enabled: Sequence[str], categories: Iterable[str]) -> list[str]:
-    """场景启用了哪些轴、选用的信息源有哪些类别。"""
+def _scope_wait_cycle(defs: Definitions, enabled: Sequence[str], scopes_of: Mapping[str, str]) -> Optional[list[str]]:
+    on = set(enabled)
+    by_scope: dict[str, list[str]] = {}
+    for k in enabled:
+        s = scopes_of.get(k, "")
+        if s and s in defs.scopes:
+            by_scope.setdefault(s, []).append(k)
+    if not by_scope:
+        return None
+    waits: dict[str, set[str]] = {k: {d.axis for d in defs.axes[k].depends if d.axis in on} for k in enabled if k in defs.axes}
+    for s, members in by_scope.items():
+        over_entry = parse_entry(defs.scopes[s].over)
+        root_prereqs = {over_entry.axis} if over_entry.space == RESULT_SPACE and over_entry.axis in on else set()
+        for m in members:
+            root_prereqs |= {d for d in waits.get(m, set()) if not scopes_of.get(d, "")}
+        for m in members:
+            waits[m] = (waits.get(m, set()) | root_prereqs) - {m}
+        for r in enabled:
+            if not scopes_of.get(r, "") and r in waits and (waits[r] & set(members)):
+                waits[r] |= set(members)
+    state: dict[str, int] = {}
+
+    def visit(key: str, trail: list[str]) -> Optional[list[str]]:
+        if state.get(key) == 1:
+            return trail[trail.index(key):] + [key]
+        if state.get(key) == 2:
+            return None
+        state[key] = 1
+        for up in sorted(waits.get(key, ())):
+            if found := visit(up, trail + [key]):
+                return found
+        state[key] = 2
+        return None
+
+    for key in sorted(waits):
+        if found := visit(key, []):
+            return found
+    return None
+
+
+def check_scenario(defs: Definitions, enabled: Sequence[str], categories: Iterable[str],
+                   axis_scopes: Optional[Mapping[str, str]] = None) -> list[str]:
+    """场景启用了哪些轴、选用的信息源有哪些类别、各轴可选绑定的 scope。"""
     errors: list[str] = []
     on = set(enabled)
     available = set(categories)
+    scopes_of = {k: str((axis_scopes or {}).get(k) or "").strip() for k in enabled}
     for key in enabled:
         axis = defs.axes.get(key)
         if axis is None:
             errors.append(f"场景启用了未定义的轴 {key}")
             continue
+        scope_name = scopes_of.get(key, "")
+        if scope_name and scope_name not in defs.scopes:
+            errors.append(f"{key}: 场景指定了未定义的 scope {scope_name!r}")
+        elif scope_name:
+            over_entry = parse_entry(defs.scopes[scope_name].over)
+            if over_entry.space == RESULT_SPACE:
+                if over_entry.axis not in on:
+                    errors.append(f"{key} 所在 scope {scope_name} 需要上游轴 {over_entry.axis}，场景没开")
+                elif scopes_of.get(over_entry.axis, ""):
+                    errors.append(f"scope {scope_name} 的 over 轴 {over_entry.axis} 必须处于根级（无 scope）")
         for dep in axis.depends:
             if dep.hard and dep.axis not in on:
                 errors.append(f"{key} 硬依赖 {dep.axis}，场景没开")
+            if dep.axis in on:
+                dep_scope = scopes_of.get(dep.axis, "")
+                if scope_name and dep_scope and scope_name != dep_scope:
+                    errors.append(f"{key}（scope={scope_name}）不能直接依赖另一 scope 的轴 {dep.axis}（scope={dep_scope}）")
+                if not scope_name and dep_scope:
+                    if axis.trigger and axis.trigger.axis == dep.axis:
+                        errors.append(f"{key}（根级）的 trigger 不能引用子 scope 轴 {dep.axis}")
+                    for use in axis.checks:
+                        for ck in ("of", "material"):
+                            ref = use.params.get(ck)
+                            if isinstance(ref, str) and ref.startswith(f"result.{dep.axis}"):
+                                errors.append(f"{key}（根级）的标准校验引用了子 scope 轴 {dep.axis}，请将 {key} 也设为 scope={dep_scope}")
         # 可选的被调用 loop 缺信息源时只是不提供（运行时 AxisLoop.withheld），必需的才报错
         works: list[Work] = [axis, *(defs.shared_tools[t] for t in axis.tools
                                      if t in defs.shared_tools and t not in axis.optional_tools)]
@@ -228,4 +334,6 @@ def check_scenario(defs: Definitions, enabled: Sequence[str], categories: Iterab
             for cat in work.tool_categories:
                 if cat.required and cat.category not in available:
                     errors.append(f"{key}（{work.id}）必需 {cat.category} 类信息源，场景一个都没选")
+    if not errors and (cycle := _scope_wait_cycle(defs, enabled, scopes_of)):
+        errors.append("跨 scope 依赖会卡死：" + " -> ".join(cycle))
     return errors

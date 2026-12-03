@@ -20,19 +20,24 @@ from .service import case_event, case_event_from_compact, project_from
 MAX_BATCH_EVENTS = get_runtime_config().execution.batch_event_history_limit
 
 
-def _run_batch_job(job_id: str, project: str, cases: Iterable[Dict[str, Any]], concurrency: int, identities: list[dict]) -> None:
+def _run_batch_job(job_id: str, project: str, cases: Iterable[Dict[str, Any]], concurrency: int, identities: list[dict], store, completed_runs=None) -> None:
     def on_case_done(index: int, run: Dict[str, Any]) -> None:
         event = case_event(index, run, identities[index])
         # 先落盘再让状态接口看见；浏览器关闭也不影响已完成结果保存。
-        run_store.STORE.save_run(project, job_id, identities[index], event["run"])
+        store.save_run(project, job_id, identities[index], event["run"], checkpoint=to_dict(run))
 
     try:
-        result = pipeline.batch_run(project, list(cases), concurrency=concurrency, on_case_done=on_case_done, tracing_run_id=job_id)
+        result = pipeline.batch_run(project, list(cases), concurrency=concurrency, on_case_done=on_case_done,
+                                    tracing_run_id=job_id, completed_runs=completed_runs,
+                                    claim_case=lambda index: store.claim_case(project, job_id, index))
+        if result is None:
+            store.mark_paused(project, job_id)
+            return
         data = to_dict(result)
         summary = {key: value for key, value in data.items() if key not in ("runs", "table")}
-        run_store.STORE.finish(project, job_id, summary=summary)
+        store.finish(project, job_id, summary=summary)
     except Exception as exc:
-        run_store.STORE.finish(project, job_id, error=str(exc))
+        store.finish(project, job_id, error=str(exc))
     finally:
         if os.environ.get(INSTANCE_ENV) and os.environ.get('VERIFIER_TRACING_ENABLED') == '1':
             try:
@@ -43,6 +48,16 @@ def _run_batch_job(job_id: str, project: str, cases: Iterable[Dict[str, Any]], c
             except (OSError, subprocess.TimeoutExpired) as exc:
                 logging.getLogger(__name__).warning('tracing cleanup failed: %s', type(exc).__name__)
 
+
+
+def _launch(job_id, project, cases, concurrency, identities, store, completed_runs=None):
+    thread = threading.Thread(target=_run_batch_job,
+                              args=(job_id, project, cases, concurrency, identities, store, completed_runs), daemon=True)
+    try:
+        thread.start()
+    except Exception as exc:
+        store.finish(project, job_id, error=str(exc))
+        raise
 
 
 def start_batch(data: Dict[str, Any]) -> Dict[str, Any]:
@@ -59,16 +74,30 @@ def start_batch(data: Dict[str, Any]) -> Dict[str, Any]:
     job_id = uuid.uuid4().hex
     if os.environ.get(INSTANCE_ENV):
         with log_lock(exclusive=True):
-            identities = run_store.STORE.start(project, job_id, cases, data.get("pool_indexes"))
+            identities = run_store.STORE.start(project, job_id, cases, data.get("pool_indexes"), concurrency=concurrency)
     else:
-        identities = run_store.STORE.start(project, job_id, cases, data.get("pool_indexes"))
-    thread = threading.Thread(target=_run_batch_job, args=(job_id, project, cases, concurrency, identities), daemon=True)
-    try:
-        thread.start()
-    except Exception as exc:
-        run_store.STORE.finish(project, job_id, error=str(exc))
-        raise
+        identities = run_store.STORE.start(project, job_id, cases, data.get("pool_indexes"), concurrency=concurrency)
+    _launch(job_id, project, cases, concurrency, identities, run_store.STORE)
     return {"job_id": job_id, "status": "running", "total": len(cases), "done": 0, "requests": identities}
+
+
+def pause_batch(data: Dict[str, Any]) -> Dict[str, Any]:
+    run_store.STORE.pause(project_from(data), data['job_id'])
+    return batch_status(data)
+
+
+def resume_batch(data: Dict[str, Any]) -> Dict[str, Any]:
+    project, job_id = project_from(data), data['job_id']
+    store = run_store.STORE
+    if os.environ.get(INSTANCE_ENV):
+        with log_lock(exclusive=True):
+            resumed = store.resume(project, job_id)
+    else:
+        resumed = store.resume(project, job_id)
+    if resumed is not None:
+        cases, concurrency, identities, completed = resumed
+        _launch(job_id, project, cases, concurrency, identities, store, completed)
+    return batch_status(data)
 
 
 def batch_status(data: Dict[str, Any]) -> Dict[str, Any] | None:
@@ -83,6 +112,11 @@ def batch_status(data: Dict[str, Any]) -> Dict[str, Any] | None:
               for run in runs[-MAX_BATCH_EVENTS:]]
     response = {key: value for key, value in batch.items() if key not in ("summary", "bindings")}
     response.update(events=events, identities=batch["bindings"])
+    keys = {i['request_key'] for i in batch['bindings']}
+    response['case_states'] = [{k: entry[k] for k in ('request_key', 'status', 'error')}
+                               for entry in workspace['cases'] if entry['request_key'] in keys]
+    if batch['status'] in ('paused', 'failed'):
+        response['runs'] = runs  # 暂停／失败也返回全部已保存结果，不受事件窗口截断影响。
     if batch["status"] == "completed":
         response["result"] = {**(batch["summary"] or {}), "runs": runs,
                               "table": to_dict(build_case_pool_table_from_runs(workspace["project_id"], runs))}

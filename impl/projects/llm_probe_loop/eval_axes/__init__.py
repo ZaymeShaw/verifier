@@ -27,6 +27,7 @@ from .sources import ProbeSources
 from .validate import load_scenario_axes, parse_axes, validate_cases
 
 MAIN_AXIS = "fulfillment"
+RANKING_AXIS = "ranking"
 MAIN_VERDICT = "main_verdict"
 
 
@@ -47,11 +48,22 @@ def _capability_ref(trace: Any) -> str:
     return str((request or {}).get("capability_ref") or "").strip()
 
 
-def _result(axis: AxisDef, status: str, output: Optional[Mapping[str, Any]], *, error: str = "") -> dict[str, Any]:
+def _result(axis: AxisDef, status: str, output: Optional[Mapping[str, Any]], *,
+            error: str = "", items: Optional[list[dict[str, Any]]] = None, summary_text: str = "") -> dict[str, Any]:
     output = dict(output or {})
-    text = str(output.get("reason") or output.get("verdict") or error or "")
+    if items is None and axis.id == RANKING_AXIS and status == STATUS_SUCCEEDED and output.get("scores"):
+        cand_notes = {c["slot"]: str(c.get("note") or "") for c in (output.get("candidates") or []) if isinstance(c, Mapping) and "slot" in c}
+        items = [
+            {
+                "key": str(s["slot"]),
+                "value": f"第{s['tier']}档·{s['gate']}",
+                "reason": f"rank={s['rank_score']} · rubric={s['rubric_score']} | {cand_notes.get(s['slot'], '')}".strip(" |"),
+            }
+            for s in output["scores"]
+        ]
+    text = summary_text or str(output.get("reason") or output.get("verdict") or error or "")
     return {"type_id": axis.id, "axis_id": axis.id, "title": axis.title, "display": axis.display, "status": status, "verdict": output.get("verdict"),
-            "output": output, "summary": {"text": text, "items": []}, "error": error, "usage": {}}
+            "output": output, "summary": {"text": text, "items": list(items or [])}, "error": error, "usage": {}}
 
 
 def _report_main(results: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
@@ -62,14 +74,39 @@ def _report_main(results: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
     return {"verdict": out["verdict"], "basis": out["reason"], "composition": out["composition"]}
 
 
-def _loop_results(report: LoopReport, enabled: list[str], axes: Mapping[str, AxisDef]) -> list[dict[str, Any]]:
+def _loop_results(report: LoopReport, enabled: list[str], axes: Mapping[str, AxisDef],
+                  scopes: Optional[Mapping[str, str]] = None) -> list[dict[str, Any]]:
+    scopes = scopes or {}
     results = []
     for key in enabled:
-        state = report.states.get(key)
         if report.status != "complete":
             # 不出部分结论：没跑成时各轴都不带输出，过程只留在 loop 记录里（spec/alg/axis_loop.md §5.5）。
             results.append(_result(axes[key], STATUS_FAILED, None, error=f"{FAILURE_AXIS} axis loop 没跑成：{report.reason}"))
-        elif state == "absent":
+            continue
+        scope_name = scopes.get(key)
+        if scope_name:
+            rows = (report.scoped.get(scope_name) or {}).get(key) or []
+            key_field = next((k for r in rows for k in r if k not in ("status", "output")), "room")
+            if rows and all(r.get("status") == "absent" for r in rows):
+                results.append(_result(axes[key], STATUS_NOT_APPLICABLE, None, error="触发条件未满足"))
+            else:
+                per_room = {str(r.get(key_field) or ""): r.get("output") for r in rows}
+                items = [
+                    {
+                        "key": str(r.get(key_field) or ""),
+                        "value": str((r.get("output") or {}).get("verdict") or r.get("status") or "absent"),
+                        "reason": str((r.get("output") or {}).get("reason") or ""),
+                    }
+                    for r in rows
+                ]
+                summary = "；".join(f"{it['key']}: {it['value']}" for it in items)
+                results.append(_result(
+                    axes[key], STATUS_SUCCEEDED, {"scope": scope_name, "rooms": per_room},
+                    items=items, summary_text=summary,
+                ))
+            continue
+        state = report.states.get(key)
+        if state == "absent":
             results.append(_result(axes[key], STATUS_NOT_APPLICABLE, None, error="触发条件未满足"))
         else:
             results.append(_result(axes[key], STATUS_SUCCEEDED, report.results.get(key)))
@@ -88,9 +125,13 @@ def build_report(spec: Any, trace: Any, *, run_id: str = "", scenario_id: str = 
     notes = {k: axes.notes.get(k, "") for k in axes.enabled}
     case = Case(trace, scenario_id, entry, notes)
     started = time.monotonic()
+    axis_boxes = [
+        {"type": k, "enabled": True, "description": notes[k], **({"scope": axes.scopes[k]} if k in axes.scopes else {})}
+        for k in axes.enabled
+    ]
     report: dict[str, Any] = {"run_id": run_id, "scenario_id": scenario_id, "trace_id": str(trace.trace_id or ""),
                               "case_id": str(trace.case_id or ""), "route": "loop",
-                              "axes": [{"type": k, "enabled": True, "description": notes[k]} for k in axes.enabled],
+                              "axes": axis_boxes,
                               "warnings": list(axes.warnings)}
     failure = business_failure.matched(trace, entry)
     if failure:
@@ -103,34 +144,35 @@ def build_report(spec: Any, trace: Any, *, run_id: str = "", scenario_id: str = 
     sources = ProbeSources(notes, request)
     client = axis_llm(spec, role="judge")
     loop = AxisLoop(defs, axes.enabled, MaterialTable(material_registry(), case), sources, client, settings(),
-                    axis_sources=sources.axis_instances())
+                    axis_sources=sources.axis_instances(), axis_scopes=axes.scopes)
     turns = len(getattr(trace, "turn_records", None) or []) or 1
     # 不给用例名：用例名常带预期（如 neg-unknown-policy），会把答案透给评测
     header = f"场景 {scenario_id}，共 {turns} 轮。下面是第一批任务。"
     outcome = loop.run(header, LoopContext(trace_id=run_id, stage="axis_loop"))
-    results = _loop_results(outcome, axes.enabled, defs.axes)
+    results = _loop_results(outcome, axes.enabled, defs.axes, scopes=axes.scopes)
     report.update(results=results, main_verdict=_report_main(results), loop={
         "status": outcome.status, "reason": outcome.reason, "llm_calls": outcome.llm_calls, "tool_calls": outcome.tool_calls,
         "seconds": round(time.monotonic() - started, 1), "archived": outcome.archived, "states": dict(outcome.states),
         "events": [e.__dict__ for e in outcome.events], "messages": outcome.messages, "usage": client.usage()},
-        loops=outcome.loops)
+        loops=outcome.loops, **({"scoped_results": outcome.scoped} if outcome.scoped else {}))
     return report
 
 
 def main_axis_enabled(spec: Any, trace: Any) -> bool:
-    """场景启用了兑现框 → 主结论由 axis loop 出（同 llm_probe 无 trace 预设的主轴切换）。"""
+    """场景启用了根级兑现框（fulfillment）或根级对比排序框（ranking） → 主结论由 axis loop 出。"""
     scenario_id = _capability_ref(trace)
     entry = load_capability_map(spec.project_id).get(scenario_id) if scenario_id else None
     if not isinstance(entry, Mapping):
         return False
-    return any(b["enabled"] and b["type"] == MAIN_AXIS for b in parse_axes(entry.get("axes"), owner=f"{scenario_id}.axes"))
+    boxes = parse_axes(entry.get("axes"), owner=f"{scenario_id}.axes")
+    return any(b["enabled"] and not b.get("scope") and b["type"] in (MAIN_AXIS, RANKING_AXIS) for b in boxes)
 
 
-def main_axis_upstream() -> set[str]:
-    """兑现的依赖链（含软依赖）：启用了的上游没跑成，主结论就不成立。"""
+def main_axis_upstream(root_axis: str = MAIN_AXIS) -> set[str]:
+    """主结论轴的依赖链（含软依赖）：启用了的上游没跑成，主结论就不成立。"""
     defs = definitions()
     seen: set[str] = set()
-    pending = [MAIN_AXIS]
+    pending = [root_axis]
     while pending:
         for dep in defs.axes[pending.pop()].depends:
             if dep.axis not in seen:
@@ -152,4 +194,4 @@ def run_for_trace(spec: Any, trace: Any) -> Optional[dict[str, Any]]:
     return build_report(spec, trace)
 
 
-__all__ = ["MAIN_AXIS", "build_report", "main_axis_enabled", "main_axis_upstream", "run_for_trace", "validate_cases"]
+__all__ = ["MAIN_AXIS", "RANKING_AXIS", "build_report", "main_axis_enabled", "main_axis_upstream", "run_for_trace", "validate_cases"]

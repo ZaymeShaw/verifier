@@ -11,7 +11,8 @@ from urllib.parse import urlsplit
 import yaml
 from .curl import parse_command
 from .body import references, text_references
-from .config import CurlAuth
+from .config import CurlAuth, Operation
+from .contract import apply_contract, read_contract
 
 from genson import SchemaBuilder
 from jsonschema import Draft202012Validator
@@ -113,7 +114,9 @@ def generate_spec(url: str, body: dict, name: str | None = None) -> dict:
     }
 
 
-def generate_project(curl_dir: Path, *, token_path: str | None = None) -> tuple[dict, dict]:
+def generate_project(curl_dir: Path, *, token_path: str | None = None,
+                     source_openapi: Path | None = None, no_auth_curl: bool = False,
+                     timeout_seconds: float | None = None) -> tuple[dict, dict]:
     if not curl_dir.is_dir():
         raise ValueError("Input must be a directory containing one cURL per .txt file")
     files = sorted(curl_dir.glob("*.txt"))
@@ -121,8 +124,12 @@ def generate_project(curl_dir: Path, *, token_path: str | None = None) -> tuple[
         raise ValueError("No .txt cURL samples found")
     if token_path is not None:
         CurlAuth(curl="check.txt", token_path=token_path)
+    if timeout_seconds is not None:
+        Operation(url="http://validation.invalid", auth=None, timeout_seconds=timeout_seconds)
     spec = None
+    contract = read_contract(source_openapi) if source_openapi else None
     operations = {}
+    failures = []
     for source in files:
         name = source.stem
         # Keep filenames identical to FastMCP tool names (no truncation or slug rewriting).
@@ -141,17 +148,28 @@ def generate_project(curl_dir: Path, *, token_path: str | None = None) -> tuple[
                     headers[key.strip()] = value.strip()
             operation = {"url": url, "auth": "待填写"}
             if (curl_dir.parent / "auth_curls" / source.name).is_file():
+                if no_auth_curl:
+                    raise ValueError("--no-auth-curl conflicts with an existing matching auth cURL")
                 operation["auth"] = {"curl": f"auth_curls/{source.name}",
                                      "token_path": token_path or "待填写"}
+            elif no_auth_curl:
+                if "token" in list(references(injected)) + [r for v in headers.values() for r in text_references(v)]:
+                    raise ValueError("${token} requires a matching auth cURL")
+                operation["auth"] = None
             if headers:
                 operation["headers"] = headers
             if injected:
                 operation["inject_body"] = injected
+            if timeout_seconds is not None:
+                operation["timeout_seconds"] = timeout_seconds
             item = generate_spec(url, body, name)
+            if contract is not None:
+                apply_contract(item, contract, body, injected, headers)
             if injected and not body:
                 item["paths"][urlsplit(url).path or "/"]["post"]["requestBody"]["content"]["application/json"]["schema"]["additionalProperties"] = False
         except ValueError as exc:
-            raise ValueError(f"{source.name}: {exc}") from None
+            failures.append(f"{source.name}: {exc}")
+            continue
         path = next(iter(item["paths"]))
         if spec is None:
             spec = item
@@ -161,6 +179,8 @@ def generate_project(curl_dir: Path, *, token_path: str | None = None) -> tuple[
                 raise ValueError(f"Duplicate POST path in {previous}.txt and {source.name}; different hosts do not disambiguate tools")
             spec["paths"].update(item["paths"])
         operations[name] = operation
+    if failures:
+        raise ValueError("Invalid cURL inputs (no drafts written):\n" + "\n".join(failures))
     return spec, {"version": 1, "name": curl_dir.parent.name,
                   "openapi": "openapi.draft.json", "operations": operations}
 
@@ -234,10 +254,15 @@ def main():
                         help="Directory with one Bash-style JSON POST cURL per tool_name.txt")
     parser.add_argument("--output-dir", type=Path, help="Draft destination; defaults to the parent of curls/")
     parser.add_argument("--token-path", help="Confirmed JSON Pointer for matching auth_curls files, e.g. /access_token")
+    parser.add_argument("--source-openapi", type=Path, help="Upstream OpenAPI 3.1 JSON; preserve its constraints and validate samples")
+    parser.add_argument("--no-auth-curl", action="store_true", help="Explicitly use no token exchange; static env-backed headers still apply")
+    parser.add_argument("--timeout-seconds", type=float, help="Whole tool-call deadline, including auth (0 < seconds <= 300); runtime default 30")
     args = parser.parse_args()
     output = args.output_dir or args.curl_dir.resolve().parent
     try:
-        spec, config = generate_project(args.curl_dir.resolve(), token_path=args.token_path)
+        spec, config = generate_project(args.curl_dir.resolve(), token_path=args.token_path,
+                                        source_openapi=args.source_openapi, no_auth_curl=args.no_auth_curl,
+                                        timeout_seconds=args.timeout_seconds)
         write_drafts(output, spec, config, source_dir=args.curl_dir.resolve().parent)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))

@@ -8,7 +8,7 @@ import random
 import threading
 import time
 from copy import deepcopy
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from .llm_tracing import traced_entry, trace_scope, submit_with_context, current_identity, _wire
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Optional
@@ -741,7 +741,9 @@ def batch_run(
     concurrency: Optional[int] = None,
     on_case_done: Optional[Callable[[int, Dict[str, Any]], None]] = None,
     *, tracing_run_id: Optional[str] = None,
-) -> BatchRunResult:
+    completed_runs: Optional[Dict[int, Dict[str, Any]]] = None,
+    claim_case: Optional[Callable[[int], bool]] = None,
+) -> Optional[BatchRunResult]:
     case_list = list(cases)
     if not case_list:
         cluster_summary = cluster(project_id, [])
@@ -753,19 +755,37 @@ def batch_run(
     max_workers = min(resolve_batch_concurrency(concurrency), len(case_list))
     from .eval_axes import validate_eval_axes_cases
     validate_eval_axes_cases(project_id, case_list)
-    runs_by_index: Dict[int, Dict[str, Any]] = {}
+    runs_by_index = dict(completed_runs or {})
+    remaining = iter(index for index in range(len(case_list)) if index not in runs_by_index)
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        futures = {submit_with_context(executor, _batch_case, index, case, project_id): index for index, case in enumerate(case_list)}
-        for future in as_completed(futures):
-            index = futures[future]
-            try:
-                run = future.result()
-            except Exception as exc:
-                run = _batch_error_run(index, case_list[index], project_id, exc)
-            runs_by_index[index] = run
-            if on_case_done:
-                on_case_done(index, run)
+        futures = {}
+        accepting = True
+        while True:
+            while accepting and len(futures) < max_workers:
+                index = next(remaining, None)
+                if index is None or (claim_case is not None and not claim_case(index)):
+                    accepting = False
+                    break
+                futures[submit_with_context(executor, _batch_case, index, case_list[index], project_id)] = index
+            if not futures:
+                break
+            finished, _ = wait(futures, return_when=FIRST_COMPLETED)
+            for future in finished:
+                index = futures.pop(future)
+                try:
+                    run = future.result()
+                except Exception as exc:
+                    run = _batch_error_run(index, case_list[index], project_id, exc)
+                runs_by_index[index] = run
+                if on_case_done:
+                    on_case_done(index, run)
+    if len(runs_by_index) != len(case_list):
+        return None  # 只在所有已领取案例完成并保存后返回暂停。
     runs = [runs_by_index[index] for index in range(len(case_list))]
+    return summarize_batch(project_id, runs)
+
+
+def summarize_batch(project_id: str, runs: list[Dict[str, Any]]) -> BatchRunResult:
     attributes = [item for item in (_run_attribute(run) for run in runs if isinstance(run, dict) and run.get("attribute")) if item is not None]
     cluster_summary = cluster(project_id, attributes)
     representative = None
@@ -773,7 +793,7 @@ def batch_run(
         for run in (runs or []):
             if not isinstance(run, dict):
                 continue
-            judge_candidate = run.get("judge")
+            judge_candidate = _run_judge(run)
             if judge_candidate is not None:
                 js = getattr(judge_candidate, "summary", None) or run.get("judge_summary") or {}
                 js = js if isinstance(js, dict) else {}
@@ -799,7 +819,7 @@ def batch_run(
         )
         for run in runs
     ) else "completed"
-    return BatchRunResult(project_id=project_id, total=len(case_list), runs=runs, cluster=cluster_summary, check=check_report, table=table, run_status=run_status)
+    return BatchRunResult(project_id=project_id, total=len(runs), runs=runs, cluster=cluster_summary, check=check_report, table=table, run_status=run_status)
 
 
 def _run_chain_replay(project_id: str, trace: RunTrace, context: TraceExecutionContext):
@@ -1115,12 +1135,16 @@ def save_mock_cases(
     if output_path and output_path != "default":
         write_portable_export(target, mock_case_dicts)
     else:
-        write_active_artifact(
-            "project_mock_cases",
-            target,
-            mock_case_dicts,
-            repository_root=IMPL_ROOT.parent,
-        )
+        from .capability_store import store_lock
+
+        # 与复制场景时追加关联用例共用项目锁，避免并发写同一份固定数据集。
+        with store_lock(project_id):
+            write_active_artifact(
+                "project_mock_cases",
+                target,
+                mock_case_dicts,
+                repository_root=IMPL_ROOT.parent,
+            )
     return {
         "saved": True,
         "save_path": str(target),

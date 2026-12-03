@@ -4,6 +4,16 @@ User-managed materials describe **what** to evaluate (glossaries, capability tex
 
 This file is the V1 runtime contract plus the V1.5 materialize CLI. Design background: `docs/materials-system-implementation.md`.
 
+## Scene copies
+
+The capability editor can copy its current configuration into an unsaved new scene. The copy has an independent name and configuration; material/source references remain shared. Cancelling the copy writes nothing.
+
+`POST /api/capability/save` accepts `create_only: true` for new scenes, including copies. An existing name returns HTTP 409 without changing the store. Creation checks and read-modify-write operations (save/delete) share a per-project file lock. Ordinary edits use `create_only: false`.
+
+The optional `copy_cases_from` source name is allowed only with `create_only: true`, an existing source and a different target name. It copies associated fixed `mock_cases.json` entries and returns `copied_case_count` (zero if none match). Actual `live_request.capability_ref` determines association; `scenario` is used only if that reference is empty. Copies get new IDs, updated scenario/intent labels and request-envelope references, preserving input/reference and explicit request overrides. Top-level output, recorded seed-turn results and runtime business trace associations are removed; conversation prefix inputs and `from_trace` replay inputs remain. Current workspaces, saved pools and run records are untouched. Copies append under the same project lock used by default fixture writes; a fixture write exception rolls back the newly created scene. This uses existing per-file atomic persistence, not a cross-file crash transaction.
+
+`/api/materials`, `/api/capabilities`, and `/api/capability/save` return complete editor data without report projection: nested nulls, empty containers and user-defined request keys must survive. The editor preserves supported fields not exposed by the form, while clearing a visible field explicitly removes that configuration.
+
 ## Layering
 
 The materials page is a read model over four layers, split by **writer × mutability**:

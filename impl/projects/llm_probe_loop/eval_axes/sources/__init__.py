@@ -11,7 +11,10 @@ from impl.core.materials_store import expand_material_uris_with_catalog, get_mat
 from impl.projects.llm_probe_loop.material_tools import build_material_tools
 from .es_client import EsClient
 from .mcp_tools import McpTools, catalog_sources, tool_prefix
-from .registry import _PARSERS, TRACE_TYPES, McpSource, load_es_source, load_mcp_source, load_registry
+from .registry import (
+    _PARSERS, CRITERIA_TYPE, OUTPUTS_TYPE, TRACE_TYPES, CaseCriteriaSource, CaseOutputsSource, McpSource,
+    load_case_criteria_source, load_case_outputs_source, load_es_source, load_mcp_source, load_registry,
+)
 from . import registry
 
 
@@ -115,8 +118,16 @@ def knowledge_tools(catalog, recorder, request=None) -> list[VerifiableTool]:
 def _referencing_presets(name):
     from impl.core.capability_store import load_capability_map
     tokens = ('{es://' + name + '/', '{mcp://' + name + '}')
-    return sorted(ref for ref, entry in load_capability_map('llm_probe_loop').items()
-                  if any(t in json.dumps(entry, ensure_ascii=False) for t in tokens))
+    out = []
+    for ref, entry in load_capability_map('llm_probe_loop').items():
+        if any(t in json.dumps(entry, ensure_ascii=False) for t in tokens):
+            out.append(ref)
+        elif isinstance(entry, dict) and any(
+            isinstance(entry.get(k), dict) and entry[k].get('source') == name
+            for k in ('business_trace', 'case_criteria', 'case_outputs')
+        ):
+            out.append(ref)
+    return sorted(out)
 
 
 def list_sources():
@@ -141,6 +152,12 @@ def check_source(name):
         from impl.projects.llm_probe_loop.business_trace import check_source as check_trace
         result = check_trace(name)
         return {'name': name, 'type': entry['type'], 'items': [f'{k}: {v}' for k, v in result.items()], 'refs': []}
+    if entry.get('type') == CRITERIA_TYPE:
+        source = load_case_criteria_source(name)
+        return {'name': name, 'type': CRITERIA_TYPE, 'items': sorted(source.cases), 'refs': []}
+    if entry.get('type') == OUTPUTS_TYPE:
+        source = load_case_outputs_source(name)
+        return {'name': name, 'type': OUTPUTS_TYPE, 'items': sorted(source.cases), 'refs': []}
     if entry.get('type') == 'es':
         indices = EsClient(name).indices()
         return {'name': name, 'type': 'es', 'items': indices, 'refs': ['{es://' + name + '/' + i + '}' for i in indices]}

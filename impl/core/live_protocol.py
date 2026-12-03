@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 # deliver_turn 的公开返回值保持 EXTRACT_OUTPUT_SCHEMA；raw_response/validation 等执行事实
 # 仅在当前执行上下文内临时传给 execute_live，避免 adapter 缓存的 Live 实例在并发批次中串 case。
 _TURN_FACTS: ContextVar[Optional[Dict[str, Any]]] = ContextVar("live_turn_facts", default=None)
+_EXEC_CASE_ID: ContextVar[str] = ContextVar("live_exec_case_id", default="")
 
 
 class LiveServiceUnavailableError(RuntimeError):
@@ -163,7 +164,11 @@ class _LiveProtocol(ABC):
             driver = PersonaDriver(mock)
         else:
             driver = OneShotDriver()
-        driver.run(session, dict(initial_request or {}), intent)
+        token = _EXEC_CASE_ID.set(str(getattr(ctx, "case_id", "") or ""))
+        try:
+            driver.run(session, dict(initial_request or {}), intent)
+        finally:
+            _EXEC_CASE_ID.reset(token)
         if not session.closed:
             session.close("driver_error")
         if session.last_output is None:
@@ -267,7 +272,7 @@ class _LiveProtocol(ABC):
         live_request = LiveRequest(
             project_id=self.spec.project_id,
             raw_input={},
-            case_id=str(request.get("case_id") or ""),
+            case_id=str(request.get("case_id") or _EXEC_CASE_ID.get() or ""),
             normalized_request=request,
             execution_mode="provided",
             session_id="",

@@ -21,6 +21,8 @@
       <button class="secondary" onclick="loadMockDatasets()">加载 Mock 数据集</button>
       <label class="inline-label">并发数<input id="batchConcurrency" type="number" min="1" max="8" value="4" /></label>
       <button class="secondary" id="batchRunButton" onclick="runSelectedCases()">批量运行</button>
+      <button class="secondary" id="batchPauseButton" onclick="controlBatch()" disabled>暂停</button>
+      <span id="batchStateText" class="hint" role="status" aria-live="polite"></span>
       <button class="secondary" id="batchTraceButton" onclick="openBatchTrace()" disabled title="先运行一批评测，再查看其模型请求">查看用例池 LLM Trace</button>
       <label class="inline-label">补跑轮数<input id="rerunFailureRounds" type="number" min="1" max="8" value="5" /></label>
       <button class="warn" id="rerunFailuresButton" onclick="rerunExecutionFailures()" title="整链重跑当前执行失败（LLM 调用失败、输出格式失败、链路抛错、评测执行失败），多轮直到清空或到上限；轮间等待 LLM 冷却。">补跑执行失败</button>
@@ -156,7 +158,7 @@ async function post(path, body){
   const res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const data=await res.json();
   // HTTP 错误才是请求失败；批次 status=failed 的 error 是需要展示的运行结果。
-  if(!res.ok){throw new Error(data.error || ('HTTP '+res.status));}
+  if(!res.ok){const error=new Error(data.error || ('HTTP '+res.status));error.httpStatus=res.status;throw error;}
   return data;
 }
 const defaultInputs={client_search:{query:'45岁女性保费10万以上'},QA:{question:'什么是犹豫期？',actual_answer:'犹豫期通常是投保人收到合同后的一段可无条件退保期限。',golden_answer:'犹豫期是投保人收到保险合同后，在规定天数内可申请解除合同并通常退还已交保费的期限。'},'marketting-planning':{query:'规划保费增长和客户增长两条达成路径',scenario:'execution_planning',expected_stage:'planning',expected_path_types:['premium_growth','customer_growth']},policy_search:{session_id:'verifier-policy-search-summary',trace_id:'verifier-policy-search-summary',extra_input_params:{policySearchParseArgs:{query:'保额不低于50万的保单',currentTime:'2026-08-06 10:30:00',agentCode:'VERIFIER_TEST'},args:{contexts:[]}}}};
@@ -164,8 +166,11 @@ const defaultCasePoolText={client_search:'[]',QA:'[]',deerflow:'[]','marketting-
 function scopedKey(key){return key+':'+project();}
 let casePool=[];
 let caseResults={};
-let resumingBatchJobId=null;
+let monitoringBatchJobId=null;
 let activeBatch=null;
+let batchControlPending=false;
+let stopFailureReruns=false;
+let rerunCoolingDown=false;
 let traceBatch=null;
 function setTraceBatch(batch){
   traceBatch=batch?.job_id?{job_id:batch.job_id,project_id:batch.project_id||project()}:null;
@@ -242,7 +247,8 @@ function installWorkspace(data){
     const sameCase=saved?.case && JSON.stringify(canonicalValue(saved.case))===JSON.stringify(canonicalValue(transportCase(item)));
     return normalizeCase({...item,selected:sameCase?saved.selected!==false:true},index,item.source||'workspace');
   });
-  activeBatch=['pending','running'].includes(data.batch?.status)?data.batch:null;
+  activeBatch=['pending','running','pausing','paused'].includes(data.batch?.status)?data.batch:null;
+  renderBatchControl();
   setTraceBatch(data.batch);
   latestCluster=data.batch?.summary?.cluster||null;
   persistCasePool();renderCasePool();renderClusterSummary(latestCluster);
@@ -250,7 +256,7 @@ function installWorkspace(data){
 async function switchProject(){
   const epoch=++workspaceEpoch;
   const selectedProject=project();
-  workspaceReady=false;caseResults={};casePool=[];activeBatch=null;latestCluster=null;resumingBatchJobId=null;
+  workspaceReady=false;caseResults={};casePool=[];activeBatch=null;latestCluster=null;monitoringBatchJobId=null;
   setTraceBatch(null);
   clearResultPanels();
   setBatchControlsDisabled(true);
@@ -262,7 +268,7 @@ async function switchProject(){
     if(epoch!==workspaceEpoch){return;}
     installWorkspace(data);workspaceReady=true;
     setStatus('已恢复 '+casePool.length+' 条用例、'+Object.keys(caseResults).length+' 条最新结果。');
-    if(activeBatch){await resumeActiveBatch();}
+    if(activeBatch){await monitorActiveBatch();}
   }catch(err){if(epoch===workspaceEpoch){setStatus('读取当前结果失败，未清空后端数据：'+err.message);}}
   finally{if(epoch===workspaceEpoch){setBatchControlsDisabled(false);}}
 }
@@ -948,45 +954,89 @@ async function pollBatch(active,epoch=workspaceEpoch){
   while(epoch===workspaceEpoch){
     await new Promise(resolve=>setTimeout(resolve,1200));
     if(epoch!==workspaceEpoch){return null;}
-    const status=await post('/api/batch_status',{project:active.project_id,job_id:active.job_id});
+    let status;
+    try{status=await post('/api/batch_status',{project:active.project_id,job_id:active.job_id});}
+    catch(err){
+      if(epoch!==workspaceEpoch){return null;}
+      if(err.httpStatus===404){activeBatch=null;renderBatchControl();throw err;}
+      setStatus('状态连接异常，正在重连；后台状态尚未确认：'+err.message);
+      continue;
+    }
     if(epoch!==workspaceEpoch){return null;}
+    Object.assign(active,status);activeBatch=active;
+    if(status.pause_requested){stopFailureReruns=true;}
+    renderBatchControl();
     const events=(status.events||[]).slice(-120);
     document.getElementById('progressLog').innerHTML=events.map(event=>{const detail=event.judge_reason || event.error || event.reason || '';return '<div>完成 '+escapeHtml(event.request_case_id || event.request_index)+'：'+escapeHtml(event.status || '')+(detail?' — '+escapeHtml(shortText(detail,160)):'')+'</div>';}).join('');
     applyBatchEvents(events);
+    if(status.runs?.length){applyBatchRuns(status.runs);}
+    const states=Object.fromEntries((status.case_states||[]).map(item=>[item.request_key,item]));
+    casePool=casePool.map(item=>states[item.request_key]?{...item,status:states[item.request_key].status,error:states[item.request_key].error}:item);
     setProgress(status.done||0,status.total||active.total,'批量任务状态：'+status.status+'，已完成 '+(status.done||0)+' / '+(status.total||active.total));
-    if(status.status==='completed'){activeBatch=null;return status.result;}
-    if(status.status==='failed'){activeBatch=null;throw new Error(status.error || 'batch job failed');}
+    if(status.status==='completed'){activeBatch=null;renderBatchControl();return status.result;}
+    if(status.status==='failed'){activeBatch=null;renderBatchControl();throw new Error(status.error || 'batch job failed');}
   }
   return null;
 }
-async function resumeActiveBatch(){
+async function monitorActiveBatch(){
   const active=activeBatch,epoch=workspaceEpoch;
-  if(!active || active.project_id!==project() || resumingBatchJobId===active.job_id){return;}
-  resumingBatchJobId=active.job_id;
-  setBatchControlsDisabled(true);setStatus('正在恢复未完成批量任务：'+active.job_id);
+  if(!active || active.project_id!==project() || monitoringBatchJobId===active.job_id){return;}
+  monitoringBatchJobId=active.job_id;
+  setBatchControlsDisabled(true);setStatus('正在读取批量任务状态：'+active.job_id);
   try{
     const batch=await pollBatch(active,epoch);
     if(!batch || epoch!==workspaceEpoch){return;}
     applyBatchRuns(batch.runs||[]);latestCluster=batch.cluster||null;renderClusterSummary(latestCluster);setStatus('已恢复并合并批量任务：'+active.job_id);
   }catch(err){
     if(epoch===workspaceEpoch){
-      casePool=casePool.map(item=>item.status==='running'?{...item,status:'error',error:err.message}:item);
-      persistCasePool();renderCasePool();setStatus('恢复批量任务失败：'+err.message);
+      setStatus('批量任务：'+err.message);
     }
-  }finally{if(epoch===workspaceEpoch){resumingBatchJobId=null;setBatchControlsDisabled(false);}}
+  }finally{if(epoch===workspaceEpoch){monitoringBatchJobId=null;setBatchControlsDisabled(false);}}
+}
+function renderBatchControl(){
+  const button=document.getElementById('batchPauseButton'),state=activeBatch?.status;
+  const concurrency=document.getElementById('batchConcurrency');
+  if(activeBatch?.concurrency!=null){concurrency.value=activeBatch.concurrency;}
+  concurrency.disabled=!!activeBatch;
+  const finalizing=activeBatch?.progress?.stage==='finalizing';
+  button.textContent=rerunCoolingDown?'停止后续补跑':state==='paused'?'继续':state==='pausing'?'暂停中…':'暂停';
+  button.disabled=batchControlPending || (!rerunCoolingDown && (!activeBatch || !['running','paused'].includes(state) || finalizing));
+  const labels={pending:'等待执行',running:'运行中',pausing:'暂停中，等待当前案例完成',paused:'已暂停，可继续剩余案例'};
+  document.getElementById('batchStateText').textContent=activeBatch?
+    (finalizing?'正在汇总':labels[state]||state)+' · 已完成 '+(activeBatch.done||0)+' / '+activeBatch.total+
+    ' · 执行中 '+(activeBatch.running||0)+' · 待执行 '+(activeBatch.pending||0):rerunCoolingDown?'补跑冷却中':'';
+}
+async function controlBatch(){
+  if(batchControlPending){return;}
+  if(rerunCoolingDown){stopFailureReruns=true;rerunCoolingDown=false;renderBatchControl();setStatus('已停止后续补跑；已有结果保留。');return;}
+  const active=activeBatch,epoch=workspaceEpoch;
+  if(!active || !['running','paused'].includes(active.status)){return;}
+  const action=active.status==='paused'?'resume':'pause';
+  if(action==='pause'){stopFailureReruns=true;}
+  batchControlPending=true;renderBatchControl();
+  try{
+    await post('/api/batch_'+action,{project:active.project_id,job_id:active.job_id});
+    // 由状态轮询统一更新结果，避免控制响应与较新的轮询响应互相覆盖。
+    if(epoch===workspaceEpoch){setStatus(action==='resume'?'已请求继续，正在同步状态。':'已请求暂停，等待当前案例完成。');}
+  }catch(err){if(epoch===workspaceEpoch){setStatus('操作状态未确认，将继续同步后台状态：'+err.message);}}
+  finally{batchControlPending=false;renderBatchControl();}
 }
 function setBatchControlsDisabled(disabled){
   workspaceBusy=disabled;
-  ['batchRunButton','manualAttributeButton','rerunFailuresButton','clearResultsButton','clearPoolButton'].forEach(id=>{const el=document.getElementById(id);if(el){el.disabled=disabled||!workspaceReady;}});
-  document.getElementById('project').disabled=disabled;
+  ['batchRunButton','manualAttributeButton','rerunFailuresButton','clearResultsButton','clearPoolButton'].forEach(id=>{const el=document.getElementById(id);if(el){el.disabled=disabled||!!activeBatch||!workspaceReady;}});
+  document.getElementById('project').disabled=disabled||!!activeBatch;
+  renderBatchControl();
 }
 const LLM_COOLDOWN_SECONDS=180;
 async function waitForLlmCooldown(seconds,message){
   const total=Math.max(1,seconds||LLM_COOLDOWN_SECONDS);
-  for(let left=total;left>0;left--){
+  rerunCoolingDown=true;renderBatchControl();
+  try{for(let left=total;left>0;left--){
+    if(stopFailureReruns){return false;}
     setStatus((message||'等待 LLM 冷却')+'：'+left+'s（冷却 '+LLM_COOLDOWN_SECONDS+'s，立刻连打会打进冷却）');
     await new Promise(resolve=>setTimeout(resolve,1000));
-  }
+  }}finally{rerunCoolingDown=false;renderBatchControl();}
+  return !stopFailureReruns;
 }
 async function submitBatchForEntries(selectedEntries,options){
   const resetFilters=!!(options&&options.resetFilters);
@@ -994,7 +1044,6 @@ async function submitBatchForEntries(selectedEntries,options){
   const epoch=workspaceEpoch,selectedProject=project();
   const selected=selectedEntries.map(entry=>entry.item);
   if(!selected.length){setStatus('没有选择用例。');return null;}
-  const selectedIndexes=new Set(selectedEntries.map(entry=>entry.poolIndex));
   const concurrency=Math.max(1,Math.min(parseInt(document.getElementById('batchConcurrency').value||'4',10),8));
   document.getElementById('progressLog').innerHTML='';
   setProgress(0,selected.length,progressPrefix||('统一 batch pipeline 已提交：并发='+concurrency+'。'));
@@ -1004,11 +1053,12 @@ async function submitBatchForEntries(selectedEntries,options){
     if(epoch!==workspaceEpoch){return null;}
     const bindings=selectedEntries.map((entry,index)=>({pool_index:entry.poolIndex,request_index:index,request_key:started.requests[index].request_key,request_case_id:started.requests[index].request_case_id}));
     const requestByPoolIndex=Object.fromEntries(bindings.map(binding=>[binding.pool_index,binding.request_key]));
-    casePool=casePool.map((item,index)=>requestByPoolIndex[index]?{...clearCaseResult(item,'running'),request_key:requestByPoolIndex[index],error:null}:item);
+    casePool=casePool.map((item,index)=>requestByPoolIndex[index]?{...clearCaseResult(item,'pending'),request_key:requestByPoolIndex[index],error:null}:item);
     const retained=new Set(casePool.map(item=>item.request_key));
     caseResults=Object.fromEntries(Object.entries(caseResults).filter(([key])=>retained.has(key)));
-    const active={job_id:started.job_id,project_id:selectedProject,total:selected.length,bindings};
+    const active={job_id:started.job_id,project_id:selectedProject,total:selected.length,bindings,status:started.status,concurrency,done:0,pending:selected.length,running:0};
     activeBatch=active;
+    renderBatchControl();
     setTraceBatch(active);
     persistCasePool();renderCasePool();
     const batch=await pollBatch(active,epoch);
@@ -1026,10 +1076,7 @@ async function submitBatchForEntries(selectedEntries,options){
     return batch;
   }catch(err){
     if(epoch!==workspaceEpoch){return null;}
-    casePool=casePool.map((item,index)=>selectedIndexes.has(index) && item.status==='running'?{...item,status:'error',error:err.message,execution_failed:true,execution_failure_flags:['batch_case_failed']}:item);
-    persistCasePool();
-    renderCasePool();
-    setProgress(0,selected.length,'批量运行失败：'+err.message);
+    setStatus('批量请求未完成：'+err.message+'；可刷新页面读取后台实际状态。');
     show('batch',{error:err.message,concurrency});
     throw err;
   }
@@ -1045,6 +1092,7 @@ async function runSelectedCases(){
 }
 async function rerunExecutionFailures(){
   if(!canEditWorkspace()){return;}
+  stopFailureReruns=false;
   const maxRounds=Math.max(1,Math.min(parseInt(document.getElementById('rerunFailureRounds').value||'5',10)||5,8));
   const abandoned=new Set();
   setBatchControlsDisabled(true);
@@ -1057,10 +1105,11 @@ async function rerunExecutionFailures(){
         setStatus(leftover?'补跑结束：仍失败 '+leftover+' 条（连续同样失败已停止）。':'补跑结束：执行失败已清空。');
         return;
       }
-      if(round>1){await waitForLlmCooldown(LLM_COOLDOWN_SECONDS,'补跑第 '+round+'/'+maxRounds+' 轮前等待 LLM 冷却');}
+      if(round>1 && !await waitForLlmCooldown(LLM_COOLDOWN_SECONDS,'补跑第 '+round+'/'+maxRounds+' 轮前等待 LLM 冷却')){return;}
       const flagsBefore={};
       failures.forEach(entry=>{flagsBefore[entry.poolIndex]=executionFailureFlags(entry.item).slice().sort().join('|');});
       await submitBatchForEntries(failures,{resetFilters:false,progressPrefix:'补跑第 '+round+'/'+maxRounds+' 轮，'+failures.length+' 条。'});
+      if(stopFailureReruns){setStatus('当前批次已结束，暂停操作已停止后续自动补跑。');return;}
       failures.forEach(entry=>{
         const flags=executionFailureFlags(casePool[entry.poolIndex]).slice().sort().join('|');
         if(flags && flags===flagsBefore[entry.poolIndex]){abandoned.add(entry.poolIndex);}

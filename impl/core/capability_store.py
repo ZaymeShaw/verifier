@@ -13,6 +13,8 @@ import re
 from pathlib import Path
 from typing import Any, Dict
 
+import portalocker
+
 from .portable_artifact import write_active_artifact
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,6 +29,10 @@ MAX_CAPABILITY_CHARS = 20000
 ALLOWED_METHODS = ("POST", "PUT", "PATCH")
 # json：普通 JSON 响应。sse_last_frame：SSE 但最后一帧是全量内容（伪流式），取最后一帧评。
 ALLOWED_RESPONSE_MODES = ("json", "sse_last_frame")
+
+
+class CapabilityExists(ValueError):
+    """仅创建请求与已有预设重名。"""
 
 
 def store_path(project_id: str) -> Path:
@@ -131,6 +137,22 @@ def validate_entry(name: str, entry: Any) -> Dict[str, Any]:
             raise ValueError("business_trace.config 必须是对象")
         # provider 专属字段由 llm_probe 在保存和运行前校验；core 只保留稳定信封。
         clean["business_trace"] = {"provider": provider, "config": dict(config)}
+    case_criteria = entry.get("case_criteria")
+    if case_criteria not in (None, "", {}):
+        if not isinstance(case_criteria, dict) or set(case_criteria) != {"source"}:
+            raise ValueError("case_criteria 写成 {source: 登记名}")
+        source = str(case_criteria.get("source") or "").strip()
+        if not TRACE_SOURCE_PATTERN.fullmatch(source):
+            raise ValueError("case_criteria.source 必须是合法的信息源登记名")
+        clean["case_criteria"] = {"source": source}
+    case_outputs = entry.get("case_outputs")
+    if case_outputs not in (None, "", {}):
+        if not isinstance(case_outputs, dict) or set(case_outputs) != {"source"}:
+            raise ValueError("case_outputs 写成 {source: 登记名}")
+        source = str(case_outputs.get("source") or "").strip()
+        if not TRACE_SOURCE_PATTERN.fullmatch(source):
+            raise ValueError("case_outputs.source 必须是合法的信息源登记名")
+        clean["case_outputs"] = {"source": source}
     mock_body = entry.get("mock_body")
     if mock_body not in (None, "", {}):
         if not isinstance(mock_body, dict):
@@ -246,7 +268,13 @@ def _validate_axes(raw: Any) -> list[Dict[str, Any]]:
         validate_es_refs(description)
         validate_mcp_refs(description)
         _require_material_refs(description, field=f"{label}.description", catalog=True)
-        axes.append({"type": type_id, "enabled": enabled, "description": description})
+        axis_entry: Dict[str, Any] = {"type": type_id, "enabled": enabled, "description": description}
+        raw_scope = item.get("scope", "")
+        if raw_scope not in (None, ""):
+            if not isinstance(raw_scope, str) or not AXIS_TYPE_PATTERN.fullmatch(raw_scope.strip()):
+                raise ValueError(f"{label}.scope 必须是小写字母开头、由小写字母/数字/_ 组成的标识符")
+            axis_entry["scope"] = raw_scope.strip()
+        axes.append(axis_entry)
     return axes
 
 
@@ -296,18 +324,54 @@ def _require_material_refs(text: str, *, field: str, catalog: bool | None = None
         raise ValueError(f"{field} 资料引用无效: {exc}") from exc
 
 
-def save_capability(project_id: str, name: str, entry: Any) -> Dict[str, Any]:
-    data = load_capability_map(project_id)
-    data[str(name)] = validate_entry(name, entry)
-    _write(project_id, data)
-    return {"project_id": project_id, "name": name, "entry": data[str(name)], "count": len(data)}
+def store_lock(project_id: str) -> portalocker.Lock:
+    path = store_path(project_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return portalocker.Lock(str(path) + ".lock", timeout=10)
+
+
+def save_capability(
+    project_id: str, name: str, entry: Any, *, create_only: bool = False, copy_cases_from: str | None = None,
+) -> Dict[str, Any]:
+    clean = validate_entry(name, entry)
+    if copy_cases_from is not None and (not create_only or not copy_cases_from or copy_cases_from == name):
+        raise ValueError("复制关联用例必须从已有场景创建不同名的新场景")
+    copied = []
+    # 名称检查和整表写入在同一把锁内，避免并发创建覆盖同名场景或丢掉另一条新场景。
+    with store_lock(project_id):
+        data = load_capability_map(project_id)
+        if create_only and name in data:
+            raise CapabilityExists(f"预设名 {name} 已存在，请使用其他名称")
+        if copy_cases_from is not None:
+            if copy_cases_from not in data:
+                raise ValueError(f"来源场景 {copy_cases_from} 不存在")
+            from .scenario_copy import copy_mock_cases
+
+            cases_path = store_path(project_id).with_name("mock_cases.json")
+            cases = json.loads(cases_path.read_text(encoding="utf-8")) if cases_path.exists() else []
+            if not isinstance(cases, list):
+                raise ValueError("mock_cases.json 必须是用例列表")
+            copied = copy_mock_cases(cases, project_id, copy_cases_from, name)
+        data[str(name)] = clean
+        _write(project_id, data)
+        if copied:
+            try:
+                write_active_artifact("project_mock_cases", cases_path, cases + copied, repository_root=ROOT.parent)
+            except Exception:
+                # 固定用例文件原子写入失败时撤销本次新场景，允许修正后安全重试。
+                del data[name]
+                _write(project_id, data)
+                raise
+    return {"project_id": project_id, "name": name, "entry": data[str(name)], "count": len(data),
+            "copied_case_count": len(copied)}
 
 
 def delete_capability(project_id: str, name: str) -> Dict[str, Any]:
-    data = load_capability_map(project_id)
-    existed = str(name) in data
-    data.pop(str(name), None)
-    _write(project_id, data)
+    with store_lock(project_id):
+        data = load_capability_map(project_id)
+        existed = str(name) in data
+        data.pop(str(name), None)
+        _write(project_id, data)
     return {"project_id": project_id, "name": name, "deleted": existed, "count": len(data)}
 
 

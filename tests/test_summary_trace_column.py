@@ -180,16 +180,15 @@ def test_real_row_error_counts_as_run_evidence_and_is_not_reset_to_pending():
     assert "item.execution_failed" in detector
 
 
-def test_selected_cases_show_running_and_surface_batch_failure():
+def test_selected_cases_wait_for_backend_status_instead_of_guessing_failure():
     source = _summary_source()
     start = source.index("async function submitBatchForEntries(")
     end = source.index("\nasync function runSelectedCases()", start + 1)
     runner = source[start:end]
 
-    assert "selectedIndexes=new Set" in runner
-    assert "clearCaseResult(item,'running')" in runner
-    assert "selectedIndexes.has(index) && item.status==='running'" in runner
-    assert runner.count("renderCasePool();") >= 2
+    assert "clearCaseResult(item,'pending')" in runner
+    assert "status:'error'" not in runner
+    assert "后台实际状态" in runner
 
 
 def test_case_status_shows_running_and_row_error_details():
@@ -275,8 +274,8 @@ def test_current_workspace_restores_completed_and_running_results_from_backend()
     source = _summary_source()
 
     assert "post('/api/run_workspace',{project:selectedProject})" in source
-    assert "async function resumeActiveBatch()" in source
-    assert "if(activeBatch){await resumeActiveBatch();}" in source
+    assert "async function monitorActiveBatch()" in source
+    assert "if(activeBatch){await monitorActiveBatch();}" in source
     assert "caseResults=Object.fromEntries((data.runs||[]).map(run=>[run.request_key,run]))" in source
     assert "resetStalePageState" not in source
     assert "scopedKey('activeBatch')" not in source

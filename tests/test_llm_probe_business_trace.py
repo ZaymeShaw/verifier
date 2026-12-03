@@ -135,7 +135,7 @@ def test_capability_save_checks_trace_requirements_without_running_other_source_
     monkeypatch.setattr(
         service.capability_store,
         "save_capability",
-        lambda project, name, entry: stored.append((project, name, entry)) or {"entry": entry},
+        lambda project, name, entry, **kwargs: stored.append((project, name, entry)) or {"entry": entry},
     )
     with pytest.raises(ValueError, match="需要 business_trace"):
         service.save_capability({

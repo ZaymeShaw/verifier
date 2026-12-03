@@ -9,6 +9,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 from ..core.schema import to_public_dict
 from ..core.run_store import WorkspaceBusy, WorkspaceConflict
+from ..core.capability_store import CapabilityExists
 from . import axes_clustering_jobs, batch_jobs, service, tracing_reports
 from ..core import run_store
 from .models import (
@@ -110,10 +111,10 @@ def payload_dict(payload: Any) -> Dict[str, Any]:
     return payload.as_dict()
 
 
-def route(handler: Callable[[Dict[str, Any]], Any], payload: Any) -> JSONResponse:
+def route(handler: Callable[[Dict[str, Any]], Any], payload: Any, *, response: Callable = json_result) -> JSONResponse:
     try:
-        return json_result(handler(payload_dict(payload)))
-    except (WorkspaceBusy, WorkspaceConflict) as exc:
+        return response(handler(payload_dict(payload)))
+    except (WorkspaceBusy, WorkspaceConflict, CapabilityExists) as exc:
         return json_result({"error": str(exc)}, status_code=409)
     except Exception as exc:
         return json_result({"error": str(exc)}, status_code=500)
@@ -176,7 +177,8 @@ def case_pool_delete(payload: CasePoolDeleteRequest) -> JSONResponse:
 
 @router.post("/api/materials")
 def materials(payload: MaterialsListRequest) -> JSONResponse:
-    return route(service.materials_overview, payload)
+    # 编辑数据不能走报告投影：mock_body 中的 null / [] / {} 都有业务含义。
+    return route(service.materials_overview, payload, response=JSONResponse)
 
 
 @router.post("/api/material/asset_view")
@@ -206,12 +208,12 @@ def material_delete(payload: MaterialDeleteRequest) -> JSONResponse:
 
 @router.post("/api/capabilities")
 def capabilities(payload: CapabilityListRequest) -> JSONResponse:
-    return route(service.list_capabilities, payload)
+    return route(service.list_capabilities, payload, response=JSONResponse)
 
 
 @router.post("/api/capability/save")
 def capability_save(payload: CapabilitySaveRequest) -> JSONResponse:
-    return route(service.save_capability, payload)
+    return route(service.save_capability, payload, response=JSONResponse)
 
 
 @router.post("/api/capability/delete")
@@ -433,6 +435,16 @@ def batch_status(payload: BatchStatusRequest) -> JSONResponse:
         return json_result(result)
     except Exception as exc:
         return json_result({"error": str(exc)}, status_code=500)
+
+
+@router.post("/api/batch_pause")
+def batch_pause(payload: BatchStatusRequest) -> JSONResponse:
+    return route(batch_jobs.pause_batch, payload)
+
+
+@router.post("/api/batch_resume")
+def batch_resume(payload: BatchStatusRequest) -> JSONResponse:
+    return route(batch_jobs.resume_batch, payload)
 
 
 @router.post("/api/frontend_view")

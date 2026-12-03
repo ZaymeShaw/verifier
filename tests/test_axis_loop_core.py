@@ -512,3 +512,35 @@ def test_visible_record_level_citation_on_template_scoped_block():
     miss = vis.cite("turn1/records/observations/13", "SECRET_UNUSED_SPAN_META_TYPO")
     assert not miss.ok and miss.reason == "not_found" and "SECRET_UNUSED" not in miss.hint
 
+
+def test_format_renders_baml_schema_without_raw_json_schema_wrappers():
+    """_format 用 BAML/TypeScript 接口风格渲染全部轴的提交结构：不含裸 JSON Schema 壳（"properties"/"items"），且保留字段、枚举与约束。"""
+    from impl.core.axis_loop import acceptance
+    from impl.core.axis_loop.definitions import SUBMIT_PER_ITEM
+    from impl.core.axis_loop.loop import _format
+    from impl.projects.llm_probe_loop.eval_axes import definitions
+
+    defs = definitions()
+    checked = 0
+    for ax in defs.axes.values():
+        if ax.automatic:
+            continue
+        checked += 1
+        rendered = _format(ax)
+        assert '"properties"' not in rendered and '"items"' not in rendered and '"additionalProperties"' not in rendered
+        for prop in (ax.model_schema().get("properties") or {}):
+            assert f"{prop}:" in rendered or f"{prop}?:" in rendered
+        if ax.submit == SUBMIT_PER_ITEM:
+            for prop in (acceptance.item_payload_schema(ax).get("properties") or {}):
+                assert f"{prop}:" in rendered or f"{prop}?:" in rendered
+    assert checked >= 15
+
+    # 抽检关键约束：planning_routing_expected 的 minItems + enum；truthfulness 的 allOf 条件；carryability 的禁止额外字段
+    pr = _format(defs.axes["planning_routing_expected"])
+    assert "至少 1 项" in pr and '"是" | "否" | "不确定"' in pr and "expectations: string[]" in pr
+    tr = _format(defs.axes["truthfulness"])
+    assert "当 verdict" in tr and '"object_absent"' in tr
+    ca = _format(defs.axes["carryability"])
+    assert "不可添加未定义字段" in ca and 'carry: "yes" | "no" | "undecidable"' in ca
+
+

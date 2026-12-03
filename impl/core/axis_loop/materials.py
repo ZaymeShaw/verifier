@@ -88,17 +88,40 @@ class Registry:
 class MaterialTable:
     """一个 case 的材料表：内置材料按需取一次并缓存；轴结果随台账写入；声明了资源的材料取值时挂进资源表。"""
 
-    def __init__(self, registry: Registry, case: Any) -> None:
+    def __init__(self, registry: Registry, case: Any, *,
+                 parent: Optional["MaterialTable"] = None,
+                 overrides: Optional[Mapping[str, Any]] = None) -> None:
         self.registry = registry
         self.case = case
+        self._parent = parent
+        self._overrides: dict[str, Any] = dict(overrides or {})
         self._builtin: dict[tuple, Any] = {}
-        self.resources = ResourceTable()   # 本 case 的全部资源（存在）；任务可见哪些按白名单另算
-        self.results: dict[str, Optional[Mapping[str, Any]]] = {}  # 轴 id → 完整结果；None = 没出现 / 没启用
+        self.resources = parent.resources if parent is not None else ResourceTable()
+        self.results: dict[str, Optional[Mapping[str, Any]]] = {}  # 当前作用域轴 id → 完整结果；None = 没出现 / 没启用
+        # 子 scope 轴在根级的收拢结果：axis_id → [(key_field, room_id, result_or_none), ...]
+        self.scoped_results: dict[str, list[tuple[str, str, Optional[Mapping[str, Any]]]]] = {}
+
+    def for_room(self, bindings: Mapping[str, str], item: Mapping[str, Any],
+                 broadcast: Mapping[str, Optional[Mapping[str, Any]]]) -> "MaterialTable":
+        """为子 scope 的单个房间构造隔离视图：bindings 局部遮蔽内置材料，其余内置材料委托父表，broadcast 预填外层已完成结果。"""
+        overrides = {mat_name: paths.extract(item, paths.parse(field_path))
+                     for mat_name, field_path in bindings.items()}
+        child = MaterialTable(self.registry, self.case, parent=self, overrides=overrides)
+        child.results.update(broadcast)
+        return child
 
     def full(self, name: str, axis_id: str = "") -> Any:
         """标准名的完整值；result.* 的轴没出现时为 None。"""
         if name.startswith(RESULT_SPACE + "."):
-            return self.results.get(name.split(".", 1)[1])
+            target = name.split(".", 1)[1]
+            if self._parent is None and target in self.scoped_results:
+                rows = self.scoped_results[target]
+                return [{key_field: room_id, "value": res} for key_field, room_id, res in rows]
+            return self.results.get(target)
+        if name in self._overrides:
+            return self._overrides[name]
+        if self._parent is not None:
+            return self._parent.full(name, axis_id)
         material = self.registry.get(name)
         if material is None:
             raise KeyError(f"未登记的内置材料：{name}")
@@ -118,6 +141,10 @@ class MaterialTable:
 
     def take(self, entry: Entry, axis_id: str = "") -> Any:
         """按条目取值（给模型看的那份：筛选、下钻、投影都应用）。"""
+        if self._parent is None and entry.space == RESULT_SPACE and entry.axis in self.scoped_results:
+            rows = self.scoped_results[entry.axis]
+            return [{key_field: room_id, "value": None if res is None else paths.extract(res, entry.path)}
+                    for key_field, room_id, res in rows]
         value = self.full(entry.name, axis_id)
         return None if value is None else paths.extract(value, entry.path)
 
@@ -128,6 +155,16 @@ class MaterialTable:
         """给代码看的那份：{标准名: 值}，保留原结构，只应用元素筛选（同一名字多条选择时依次筛选）。"""
         out: dict[str, Any] = {}
         for entry in entries:
+            if self._parent is None and entry.space == RESULT_SPACE and entry.axis in self.scoped_results:
+                rows = self.scoped_results[entry.axis]
+                prev = out.get(entry.name)
+                if prev is None:
+                    out[entry.name] = [{key_field: room_id, "value": None if res is None else paths.prune(res, entry.path)}
+                                       for key_field, room_id, res in rows]
+                else:
+                    out[entry.name] = [{**row, "value": None if row["value"] is None else paths.prune(row["value"], entry.path)}
+                                       for row in prev]
+                continue
             value = out.get(entry.name, self.full(entry.name, axis_id))
             out[entry.name] = None if value is None else paths.prune(value, entry.path)
         return out

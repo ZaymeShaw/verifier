@@ -27,9 +27,9 @@ from .acceptance import Submissions, SynthesisError
 from .checks import SUBLOOP_CATEGORY
 from .definitions import START_READY, SUBMIT_PER_ITEM, AxisDef, Definitions, Dependency, Work
 from .ledger import ABSENT, DONE, HIDDEN, Change, Event, Ledger
-from .materials import BUILTIN_SPACES, MaterialTable, MaterialUnavailable, parse_entry, render
+from .materials import BUILTIN_SPACES, RESULT_SPACE, MaterialTable, MaterialUnavailable, parse_entry, render
 from .reader import Reader, summarize
-from .text import dump
+from .text import dump, render_baml_schema
 from .validate import check_entry
 from .view import CallView, TaskView
 from .visible import Visible
@@ -202,9 +202,9 @@ def submit_tool(names: Sequence[str]) -> VerifiableTool:
 def _format(work: Work) -> str:
     if work.submit == SUBMIT_PER_ITEM:
         return (f"分条交：每个分项 submit(task_id={work.id!r}, item_id=<分项编号，写进 {work.item_key}>, payload=分项)，"
-                f"分项格式：{dump(acceptance.item_payload_schema(work))}\n"
-                f"全部分项交完后 submit(task_id={work.id!r}, payload=收尾)，收尾格式：{dump(work.model_schema())}")
-    return f"一次交齐：submit(task_id={work.id!r}, payload=...)，格式：{dump(work.model_schema())}"
+                f"分项 payload 类型定义（提交合法 JSON 实例）：\n{render_baml_schema(acceptance.item_payload_schema(work))}\n"
+                f"全部分项交完后 submit(task_id={work.id!r}, payload=收尾)，收尾 payload 类型定义：\n{render_baml_schema(work.model_schema())}")
+    return f"一次交齐：submit(task_id={work.id!r}, payload=...)，payload 类型定义（提交合法 JSON 实例）：\n{render_baml_schema(work.model_schema())}"
 
 
 class _Base(Hook):
@@ -414,29 +414,46 @@ class LoopReport:
     archived: int
     messages: list[dict]
     loops: list[dict] = field(default_factory=list)   # 每个 loop 一条：{id, status, reason, llm_calls, tool_calls, seconds}
+    scoped: Mapping[str, Mapping[str, list[dict]]] = field(default_factory=dict)  # scope → {axis_id: [{slot_key, status, output}]}
 
 
 class AxisLoop:
-    """一个 case 的运行器：起 case loop，按依赖一个一个起 ready loop（§6.1）。"""
+    """一个 case 的运行器：起 case loop，按依赖一个一个起 ready loop（§6.1），支持按 scope 串行开房间运行。"""
 
     def __init__(self, defs: Definitions, enabled: Sequence[str], table: MaterialTable, sources: Sources,
-                 client: StepClient, settings: Settings, *, axis_sources: Mapping[str, Sequence[str]] | None = None) -> None:
-        """axis_sources：场景里各轴挑的信息源登记（不挑 = 该类别下场景选用的全部）。"""
+                 client: StepClient, settings: Settings, *,
+                 axis_sources: Mapping[str, Sequence[str]] | None = None,
+                 axis_scopes: Mapping[str, str] | None = None,
+                 _room_parent: Optional[tuple["AxisLoop", str, str, Mapping[str, str]]] = None) -> None:
+        """axis_sources：场景里各轴挑的信息源登记；axis_scopes：场景里各轴绑定的 scope 名（空串表示根级）。"""
         self.defs = defs
         self.table = table
         self.sources = sources
         self.client = client
-        self.run_state = RunState(settings)
+        parent_loop, scope_label, prefix, inherited_state = _room_parent or (None, "", "", {})
+        self.run_state = parent_loop.run_state if parent_loop is not None else RunState(settings)
+        self.prefix = prefix
+        self._scope_label = scope_label
         self.axis_sources = {k: list(v) for k, v in (axis_sources or {}).items()}
         self.enabled = list(enabled)
-        self.state: dict[str, str] = {k: HIDDEN for k in self.enabled}
+        self.scope_of = {k: ("" if parent_loop is not None else str((axis_scopes or {}).get(k) or "").strip())
+                         for k in self.enabled}
+        self.root_enabled = [k for k in self.enabled if not self.scope_of[k]]
+        self.scoped_groups: dict[str, list[str]] = {}
+        for k in self.enabled:
+            if self.scope_of[k]:
+                self.scoped_groups.setdefault(self.scope_of[k], []).append(k)
+        self.all_enabled = [*inherited_state.keys(), *self.enabled]
+        self.state: dict[str, str] = {**inherited_state, **{k: HIDDEN for k in self.enabled}}
         for k in self.enabled:
             table.results[k] = None
-        self.events: list[Event] = []
+        self.events: list[Event] = parent_loop.events if parent_loop is not None else []
         self.loop_of = {k: defs.axes[k].loop for k in self.enabled}
-        self.ready_loops = [l for l, d in defs.loops.items() if d.start == START_READY and defs.members(l, self.enabled)]
+        self.ready_loops = [l for l, d in defs.loops.items() if d.start == START_READY and defs.members(l, self.root_enabled)]
         self.done_loops: set[str] = set()
-        self.loop_stats: list[dict] = []
+        self.done_scopes: set[str] = set()
+        self.scoped_outputs: dict[str, dict[str, list[dict]]] = {}
+        self.loop_stats: list[dict] = parent_loop.loop_stats if parent_loop is not None else []
         # 被调用启动的 loop 要的必需信息源，选用它的轴一个都没挑到 → 这个 case 不提供它，任务文本里写明（§6.3）
         self.withheld: dict[str, list[str]] = {}
         for name in sorted({t for k in self.enabled for t in defs.axes[k].tools}):
@@ -446,11 +463,12 @@ class AxisLoop:
                 self.withheld[name] = lack
         self.shared_impl = {name: _SharedTool(self, name) for name in sorted({t for k in self.enabled for t in defs.axes[k].tools})
                             if name not in self.withheld}
-        self.ctx = LoopContext(trace_id="")
-        self.batch = 0
-        self.checked: dict[str, str] = {}
+        self.ctx = parent_loop.ctx if parent_loop is not None else LoopContext(trace_id="")
+        self.batch = parent_loop.batch if parent_loop is not None else 0
+        self.checked: dict[str, str] = parent_loop.checked if parent_loop is not None else {}
         case = defs.case_loop
-        self.gate = _LoopGate(self, case, {k: defs.axes[k] for k in defs.members(case, self.enabled)}, None, "", is_case=True)
+        self.gate = _LoopGate(self, case, {k: defs.axes[k] for k in defs.members(case, self.root_enabled)},
+                              None, self.prefix, is_case=True)
         self.ledger = self.gate.ledger
 
     # ---- 选用关系 ----
@@ -476,28 +494,64 @@ class AxisLoop:
         return out
 
     def waits_for(self, loop: str) -> set[str]:
-        """一个 loop 等的任务：它的轴依赖的、属于别的 loop、场景启用了的任务（§6.1）。"""
-        return {d.axis for k in self.defs.members(loop, self.enabled) for d in self.defs.axes[k].depends
-                if d.axis in self.loop_of and self.loop_of[d.axis] != loop}
+        """一个 loop 等的任务：它的轴依赖的、属于别的 loop（或子 scope）、场景启用了的任务（§6.1）。"""
+        return {d.axis for k in self.defs.members(loop, self.root_enabled) for d in self.defs.axes[k].depends
+                if d.axis in self.loop_of and (self.scope_of.get(d.axis) or self.loop_of[d.axis] != loop)}
+
+    def _scope_waits_for(self, scope_name: str) -> set[str]:
+        scope_def = self.defs.scopes[scope_name]
+        over_entry = parse_entry(scope_def.over)
+        waits = {over_entry.axis} if over_entry.space == RESULT_SPACE and over_entry.axis in self.loop_of else set()
+        for k in self.scoped_groups.get(scope_name, ()):
+            for d in self.defs.axes[k].depends:
+                if d.axis in self.loop_of and not self.scope_of.get(d.axis):
+                    waits.add(d.axis)
+        return waits
 
     def cross_invalidate(self, changed: Sequence[str], loop: str) -> None:
-        """本 loop 里被修改的任务，波及别的已跑完的 ready loop：那个 loop 整个作废，齐了再在新上下文里重起。"""
+        """本 loop 里被修改的任务，波及别的已跑完的 ready loop 或子 scope：整个作废，齐了再重起。"""
         for key in changed:
             for down in self.dependents(key):
+                down_scope = self.scope_of.get(down, "")
+                if down_scope and down_scope in self.done_scopes:
+                    self.done_scopes.discard(down_scope)
+                    self.scoped_outputs.pop(down_scope, None)
+                    for member in self.scoped_groups.get(down_scope, ()):
+                        self.table.scoped_results.pop(member, None)
+                        self.table.results[member] = None
+                        self.state[member] = HIDDEN
+                    self.events.append(Event(self.batch, "invalidate", down_scope, reasons=(f"{key} 被修改",), loop=down_scope))
+                    continue
                 other = self.loop_of[down]
-                if other != loop and other in self.done_loops:
+                if not down_scope and other != loop and other in self.done_loops:
                     self.done_loops.discard(other)
-                    for member in self.defs.members(other, self.enabled):
+                    for member in self.defs.members(other, self.root_enabled):
                         self.table.results[member] = None
                         self.state[member] = HIDDEN
                     self.events.append(Event(self.batch, "invalidate", other, reasons=(f"{key} 被修改",), loop=other))
+            for scope_name in list(self.done_scopes):
+                over_entry = parse_entry(self.defs.scopes[scope_name].over)
+                if over_entry.space == RESULT_SPACE and over_entry.axis == key:
+                    self.done_scopes.discard(scope_name)
+                    self.scoped_outputs.pop(scope_name, None)
+                    for member in self.scoped_groups.get(scope_name, ()):
+                        self.table.scoped_results.pop(member, None)
+                        self.table.results[member] = None
+                        self.state[member] = HIDDEN
 
-    # ---- ready loop ----
+    # ---- ready loop & scope ----
 
     def schedule(self) -> bool:
-        """一个一个起已齐的 ready loop，直到没有可起的；返回起没起过。"""
+        """一个一个起已齐的子 scope 或 ready loop，直到没有可起的；返回起没起过。"""
         progressed = False
         while True:
+            ready_scopes = [s for s in self.scoped_groups if s not in self.done_scopes
+                            and all(self.state.get(d) in (DONE, ABSENT) for d in self._scope_waits_for(s))]
+            if ready_scopes:
+                self.run_scope(ready_scopes[0])
+                self.done_scopes.add(ready_scopes[0])
+                progressed = True
+                continue
             ready = [l for l in self.ready_loops if l not in self.done_loops
                      and all(self.state.get(d) in (DONE, ABSENT) for d in self.waits_for(l))]
             if not ready:
@@ -506,22 +560,70 @@ class AxisLoop:
             self.done_loops.add(ready[0])
             progressed = True
 
+    def run_scope(self, scope_name: str) -> None:
+        scope_def = self.defs.scopes[scope_name]
+        members = self.scoped_groups[scope_name]
+        items = self.table.take(parse_entry(scope_def.over))
+        if not isinstance(items, list) or not items:
+            raise SynthesisError(f"scope {scope_name}: {scope_def.over} 为空或不是列表，无法开启子房间")
+        room_ids: list[str] = []
+        seen_ids: set[str] = set()
+        for idx, item in enumerate(items):
+            if not isinstance(item, Mapping):
+                raise SynthesisError(f"scope {scope_name}: {scope_def.over}[{idx}] 不是对象")
+            rid = str(item.get(scope_def.key) or "").strip()
+            if not rid or rid in seen_ids:
+                raise SynthesisError(f"scope {scope_name}: 房间标识 {scope_def.key}={rid!r} 为空或重复")
+            seen_ids.add(rid)
+            room_ids.append(rid)
+
+        root_done_states = {k: self.state[k] for k in self.root_enabled if self.state.get(k) in (DONE, ABSENT)}
+        broadcast = {k: self.table.results.get(k) for k in root_done_states}
+        room_results: dict[str, Mapping[str, Any]] = {}
+        room_states: dict[str, Mapping[str, str]] = {}
+        for rid, item in zip(room_ids, items):
+            label = f"{scope_name}[{rid}]"
+            room_table = self.table.for_room(scope_def.bindings, item, broadcast)
+            child = AxisLoop(
+                self.defs, members, room_table, self.sources, self.client, self.run_state.settings,
+                axis_sources=self.axis_sources,
+                _room_parent=(self, label, f"{label}.", root_done_states),
+            )
+            stage = f"{self.ctx.stage}/{label}" if self.ctx.stage else label
+            outcome = child.run(self.header, LoopContext(trace_id=self.ctx.trace_id, stage=stage))
+            self.batch = child.batch
+            if outcome.status != "complete":
+                raise LoopFailed(f"{label} 没跑成：{outcome.reason}")
+            room_results[rid] = dict(outcome.results)
+            room_states[rid] = {k: outcome.states[k] for k in members}
+
+        self.scoped_outputs[scope_name] = {}
+        for k in members:
+            rows = [(scope_def.key, rid, room_results[rid].get(k)) for rid in room_ids]
+            self.table.scoped_results[k] = rows
+            self.state[k] = ABSENT if all(room_states[rid].get(k) == ABSENT for rid in room_ids) else DONE
+            self.scoped_outputs[scope_name][k] = [
+                {scope_def.key: rid, "status": room_states[rid].get(k), "output": room_results[rid].get(k)}
+                for rid in room_ids
+            ]
+
     def run_loop(self, loop: str) -> None:
-        members = self.defs.members(loop, self.enabled)
+        members = self.defs.members(loop, self.root_enabled)
+        label = f"{self._scope_label}/{loop}" if self._scope_label else loop
         before = (self.run_state.llm_calls, self.run_state.tool_calls, time.monotonic())
-        self.events.append(Event(self.batch, "loop_start", loop, loop=loop))
+        self.events.append(Event(self.batch, "loop_start", label, loop=label))
         status, reason = "complete", ""
         try:
             if self.defs.loops[loop].dispatch:
                 self._run_dispatched(loop, members)
             else:
-                self._run_instance(loop, {k: self.defs.axes[k] for k in members}, None, loop)
+                self._run_instance(loop, {k: self.defs.axes[k] for k in members}, None, label)
         except (LoopFailed, SynthesisError) as exc:
             status, reason = "failed", str(exc)
             raise
         finally:
-            self.events.append(Event(self.batch, "loop_end", loop, reasons=(status if not reason else f"{status}: {reason}",), loop=loop))
-            self.loop_stats.append({"id": loop, "status": status, "reason": reason,
+            self.events.append(Event(self.batch, "loop_end", label, reasons=(status if not reason else f"{status}: {reason}",), loop=label))
+            self.loop_stats.append({"id": label, "status": status, "reason": reason,
                                     "llm_calls": self.run_state.llm_calls - before[0],
                                     "tool_calls": self.run_state.tool_calls - before[1],
                                     "seconds": round(time.monotonic() - before[2], 1)})
@@ -544,11 +646,16 @@ class AxisLoop:
 
     def preflight(self) -> str:
         """内置材料先取一遍：取不到就整个 case 运行失败，不起任何 loop（§4.1）。"""
+        if self._scope_label:
+            return ""
         names = [(k, parse_entry(t).name) for k in self.enabled
                  for t in (*self.defs.axes[k].materials, *self.defs.axes[k].resources)]
         names += [(k, parse_entry(t).name) for k in self.enabled for tool in self.defs.axes[k].tools
                   for t in (*self.defs.shared_tools[tool].materials, *self.defs.shared_tools[tool].resources)]
         for key, name in dict.fromkeys(names):
+            scope_name = self.scope_of.get(key, "")
+            if scope_name and name in self.defs.scopes[scope_name].bindings:
+                continue
             if name.split(".", 1)[0] in BUILTIN_SPACES:
                 try:
                     self.table.full(name, key)
@@ -574,9 +681,12 @@ class AxisLoop:
 
     def _plan(self, loop: str, members: list[str], entries: list[str], plan: Any
               ) -> list[tuple[str, Optional[list[str]], list[str], list[tuple[str, str]]]]:
-        """校验分发结果，返回每份 (id, 材料选择或 None, 任务, 先后对)；先后对 [前, 后]：前一个交了后一个才出现（§6.2）。"""
-        if not isinstance(plan, list) or not plan:
-            raise SynthesisError(f"{loop}: dispatch.py 必须返回非空列表 [{{id, materials?, tasks?, after?}}]")
+        """校验分发结果，返回每份 (id, 材料选择或 None, 任务, 先后对)；先后对 [前, 后]：前一个交了后一个才出现（§6.2）。
+        返回 [] 表示本 case 无需启动该 loop 的任何分片（0 次模型调用，直接由各轴 synth.py 收尾）。"""
+        if not isinstance(plan, list):
+            raise SynthesisError(f"{loop}: dispatch.py 必须返回列表 [{{id, materials?, tasks?, after?}}]")
+        if not plan:
+            return []
         allowed = {parse_entry(t).name for t in entries}
         out, covered = [], set()
         for spec in plan:
@@ -658,6 +768,9 @@ class AxisLoop:
 
     # ---- 运行 ----
 
+    def _all_settled(self) -> bool:
+        return all(self.state.get(k) in (DONE, ABSENT) for k in self.enabled)
+
     def run(self, case_header: str, ctx: LoopContext) -> LoopReport:
         self.ctx = ctx
         self.header = case_header
@@ -667,14 +780,35 @@ class AxisLoop:
             return LoopReport(status="failed", reason=problem, results={k: None for k in self.enabled}, states=dict(self.state),
                               events=list(self.events), llm_calls=0, tool_calls=0, seconds=0.0, archived=0, messages=[])
         notes = self.gate.prepare()
-        result = self.gate.tool_loop("axis_loop", notes).run(case_header, ctx)
-        status = "complete" if result.status == "complete" and not self.run_state.fatal else "failed"
+        if self.run_state.fatal or (self.gate.ledger.finished() and self._all_settled()):
+            status = "failed" if self.run_state.fatal else "complete"
+            return LoopReport(status=status, reason=self.run_state.fatal,
+                              results={k: self.table.results.get(k) for k in self.enabled},
+                              states=dict(self.state), events=list(self.events),
+                              llm_calls=self.run_state.llm_calls, tool_calls=self.run_state.tool_calls,
+                              seconds=round(time.monotonic() - self.run_state.started, 1),
+                              archived=self.run_state.archived, messages=[], loops=list(self.loop_stats),
+                              scoped=dict(self.scoped_outputs))
+        loop_name = f"axis_loop_{self._scope_label}" if self._scope_label else "axis_loop"
+        before = (self.run_state.llm_calls, self.run_state.tool_calls, time.monotonic())
+        result = self.gate.tool_loop(loop_name.replace("[", "_").replace("]", ""), notes).run(case_header, ctx)
+        if self._scope_label:
+            self.loop_stats.append({
+                "id": f"{self._scope_label}/{self.defs.case_loop}",
+                "status": "complete" if result.status == "complete" and not self.run_state.fatal else "failed",
+                "reason": self.run_state.fatal or result.reason,
+                "llm_calls": self.run_state.llm_calls - before[0],
+                "tool_calls": self.run_state.tool_calls - before[1],
+                "seconds": round(time.monotonic() - before[2], 1),
+            })
+        status = "complete" if result.status == "complete" and not self.run_state.fatal and self._all_settled() else "failed"
         return LoopReport(status=status, reason=self.run_state.fatal or result.reason,
                           results={k: self.table.results.get(k) for k in self.enabled},
                           states=dict(self.state), events=list(self.events),
                           llm_calls=self.run_state.llm_calls, tool_calls=self.run_state.tool_calls,
                           seconds=round(time.monotonic() - self.run_state.started, 1),
-                          archived=self.run_state.archived, messages=result.messages, loops=list(self.loop_stats))
+                          archived=self.run_state.archived, messages=result.messages, loops=list(self.loop_stats),
+                          scoped=dict(self.scoped_outputs))
 
 
 class _LoopGate(_Base):
@@ -688,7 +822,7 @@ class _LoopGate(_Base):
         self.after = list(after)  # 分发给的先后对 (前, 后)：后一个出现后，前一个锁住（§6.2）
         self.zone = ResourceZone(case.table.resources, case.run_state.settings.material_inline_chars)
         self.ledger = Ledger(self.axes, list(axes), case.table.results, self._run_program, state=case.state,
-                             case_enabled=case.enabled, dependents=case.dependents, events=case.events, loop=loop)
+                             case_enabled=case.all_enabled, dependents=case.dependents, events=case.events, loop=loop)
         self.accepted: list[tuple[str, Mapping[str, Any]]] = []  # 本批被接受的收尾 (任务, 结果)
         self._notes: list[str] = []
 

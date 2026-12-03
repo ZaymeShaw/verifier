@@ -275,6 +275,25 @@ async def test_http_failure_not_replayed_or_leaked(config):
         await runtime.aclose()
 
 
+async def test_connection_failure_exposes_safe_actionable_category(config):
+    settings, spec = config
+
+    def handler(req):
+        raise httpx.ConnectError('secret-token https://private.invalid/path', request=req)
+
+    runtime = runtime_with_mock(settings, spec, httpx.MockTransport(handler))
+    try:
+        async with Client(runtime.server) as client:
+            result = await client.call_tool('policy_query', EXAMPLES['policy_query'], raise_on_error=False)
+            text = str(result)
+            assert result.is_error and 'upstream_connection_failed' in text
+            assert 'secret-token' not in text and 'private.invalid' not in text
+            invalid = await client.call_tool('policy_query', {}, raise_on_error=False)
+            assert invalid.is_error and 'required' in str(invalid) and '位置 /' in str(invalid)
+    finally:
+        await runtime.aclose()
+
+
 @pytest.mark.parametrize("body", [
     {"code": 9, "message": "business rejected", "data": None},
     {"code": "0", "data": {"items": []}},

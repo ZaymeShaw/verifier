@@ -77,6 +77,47 @@ uv run --frozen python server.py
 - 可用 `--env-file /absolute/path/.env` 选择另一份启动环境；`--config` 可覆盖 `MCP_CONFIG`，相对路径仍以所选 `.env` 的目录为基准。
 - `python -m curl_mcp` 与 `python server.py` 使用同一实现。
 
+## 批量调用自检
+
+`server.py --check` 不发送请求。要验证实际调用，使用 `probe.py`：它启动一个临时的真实 stdio MCP 子进程，对当前配置中的每个工具，使用 `curls/同名.txt` 的 body 样例调用一次，结束后关闭子进程。鉴权与业务请求都走实际运行器，因此会访问配置中的真实上游；请使用允许执行的测试样例。每个工具只覆盖这一个样例，不代表全部业务场景通过。
+
+Windows CMD，在 `scripts/openapi_mcpserver` 目录运行：
+
+```bat
+"D:\Program Files\package\openapi_mcpserver\.venv\Scripts\python.exe" -X utf8 probe.py --curls projects/insurance-tools-prd/curls
+```
+
+默认读取本目录 `.env` 中的 `MCP_CONFIG`。也可以明确选择草稿：
+
+```bat
+"D:\Program Files\package\openapi_mcpserver\.venv\Scripts\python.exe" -X utf8 probe.py --curls projects/insurance-tools-prd/curls --config projects/insurance-tools-prd/draft/config.draft.yaml
+```
+
+macOS/Linux 使用 `.venv/bin/python probe.py --curls projects/insurance-tools/curls`。可指定 `--env-file`；`--config` 相对于该 `.env` 目录，`--curls` 和 `--output-dir` 相对于当前工作目录。无需提前启动 `server.py`，也不使用之前导出的客户端 JSON。即使 `.env` 选择 HTTP，自检也使用临时 stdio 进程；此测试不验证已有 HTTP 服务的连接。
+
+脚本保留样例字段的大小写、类型和嵌套结构，只移除当前 `inject_body` 接管的字段，由服务正常注入。URL 不匹配、注入字段大小写错配、缺少同名样例或 Schema 校验失败的工具会记为“样例不合法”，不发送该项请求；单项调用失败后继续测试后续工具。没有对应配置的多余 cURL 会列入 `unused_curls`，不会调用。
+
+每次自检还会做离线参数边界检查：逐项省略样例字段（含嵌套字段）、将数组置空、交换数字与数字字符串，报告当前 Schema 接受或拒绝哪些变体，以及拒绝位置、规则、期望类型和实际类型。例如 `pageNo: "1"` 被推断为字符串时，报告会指出 `pageNo: 1` 被类型校验拒绝；如果 `{}`、空 `conditions` 或不含 `operator` 的条件仍被接受，也会明确列出。这些变体只在本机校验，**不会向上游发送**，也不自动修改类型、必填项或默认条件。每工具最多检查 100 个变体，数组内部只检查首个样例元素；接受不等于业务合法。
+
+只想提前查参数问题、不发送任何请求时，在上面的命令后加 `--offline`：
+
+```bat
+"D:\Program Files\package\openapi_mcpserver\.venv\Scripts\python.exe" -X utf8 probe.py --curls projects/insurance-tools-prd/curls --config projects/insurance-tools-prd/draft/config.draft.yaml --offline
+```
+
+离线模式不加载鉴权处理器、不启动 MCP，输出标记“离线检查完成，未调用”；退出码 0 仅表示输入样例通过当前 Schema，不能说明运行时身份、Token 或接口可用。运行前的约束检查与模型行为验证是两回事：脚本不能判断模型是否会无故索要工号、是否理解“我的客户”的身份来源或是否把男性客户结果当成全部客户。这些需在实际客户端用业务问题检查工具选择、提交参数和回答。
+
+默认在 `.probe/时间戳-随机后缀/` 下输出，终端会打印完整路径；也可以用 `--output-dir 路径` 指定一个空目录。输出包括：
+
+- `report.md`：汇总表、各工具提交的参数、注入规则、返回结果及耗时。
+- `report.json`：相同信息的结构化数据，便于进一步分析。
+- `server.stderr.log`：MCP 服务启动和错误日志。
+- 本次子进程导出的 `mcp.client.stdio.json`；原 `.env` 指定目录的客户端配置不会被覆盖。
+
+结果分为“MCP 成功”“MCP 失败”“样例不合法”或“服务连接失败，未调用”。业务观察会检查外层及 `data/object/result/response/error` 包装中的常见状态字段，包括内层非零 `code`、`success: false`、消息中的 `errCode = 2` 等，标为“疑似业务失败”。返回 `total/count: 0` 或常见记录数组为空时标“空结果，待确认”；只能说明本次查询返回空，不能据此推断用户没有客户，也不能证明无条件查询受支持。业务错误优先于空结果。这些是排查提示，不是通用业务成功协议；其他响应仍标“待确认”，不会因为外层 `code: 0` 就宣称业务正常。返回记录数和原始业务内容需要人工核对。
+
+退出码：`0` 表示未发现调用失败或已识别的业务错误，`1` 表示存在失败/疑似失败/未执行项，`2` 表示启动参数或配置加载错误。报告按工具完成进度保存。JSON/Markdown 会遮盖常见 token、secret、password 等字段，以及环境中这些名称对应的凭据值；报告仍可能包含业务数据。默认 `.probe/` 已忽略，不加入 Git；自定义报告目录需自行管理。
+
 ## MCP 客户端接入
 
 每次运行 `server.py`（包括 `--check`、`--client-config`）会在 `.env` 的 `MCP_CLIENT_CONFIG_DIR` 指定目录生成或更新本次模式的连接配置。此项必填，支持绝对路径；相对路径以所选 `.env` 所在目录为基准，目录不存在时自动创建。例如 `MCP_CLIENT_CONFIG_DIR=projects/insurance-tools/draft`：
@@ -157,7 +198,7 @@ uv run --frozen python generate_openapi.py projects/insurance-tools/curls --outp
 
 自动关联规则：
 
-- 生成只以当前 `curls/`、同级 `auth_curls/` 和命令行参数为输入，不读取 `config.local.yaml` 或既有 OpenAPI。即使旧配置包含同名工具，其地址、鉴权、注入规则、超时和服务名也不会混入新草稿。
+- 生成只以当前 `curls/`、同级 `auth_curls/` 和命令行参数为输入，不读取 `config.local.yaml` 或自动发现的既有 OpenAPI；只有显式 `--source-openapi` 才读取上游契约。即使旧配置包含同名工具，其地址、鉴权、注入规则、超时和服务名也不会混入新草稿。
 - 业务 body 中 `${env.NAME}`、`${token}`、`${session_id}`、`${trace_id}`、`${time_utc8}` 所在字段移到 `inject_body`，嵌套对象中其余字段保留为工具参数。字段名保持原样，`agentNo` 和 `agentno` 不会互相改写。身份字段需要显式写成例如 `"agentNo": "${env.MCP_AGENT_NUMBER}"`，不能仅凭一个数字样例判断其用途。
 - 如果存在同名 `auth_curls/tool_name.txt`，自动填写 `auth.curl`。Token 的响应位置不能从请求推断；可用 `--token-path /access_token` 明确指定共同位置，否则 `token_path: 待填写` 会阻止启动。各接口响应位置不同时，在生成的 YAML 中分别确认。
 - `draft/` 仅输出 OpenAPI 和 YAML 模板，不打包项目。鉴权 cURL 使用相对于输出 YAML 的路径，例如 `../auth_curls/policy_query.txt`；直接引用原文件，不复制。修改原鉴权文件后，下一次启动会读取新内容。移动 YAML 时需相应调整文件引用路径。
@@ -189,11 +230,27 @@ curls/tool_name.txt
 
 同一个 POST 路径出现两次会报错，即使主机不同，因为当前封装按方法和路径识别操作。所有输入校验通过才写出草稿；任意一个输出文件已存在就拒绝生成，保护人工修改。新增接口可放到一个新的输入目录中，只生成新增接口草稿，再按 operationId 合入正式文件；不自动覆盖或合并已编辑内容。
 
-生成后需要人工完成：
+如果上游提供 OpenAPI 3.1，可以直接保留它的字段契约，避免从单个样例猜必填项。
+Java 的可运行方案和 HTTP/MCP 对照测试见 [java-contract-lab](projects/java-contract-lab/README.md)，覆盖 Spring DTO、Map 入参与 Quarkus/JAX-RS。
+源契约必须在 `properties` 中声明 cURL 的顶层工具字段；仅有自由 Map 会导致 FastMCP 缺少字段映射，生成器会提前拒绝，而不会生成丢参数的工具。
+
+例如：
+
+```bash
+uv run --frozen python generate_openapi.py projects/new-service/curls --source-openapi projects/new-service/upstream.openapi.json --no-auth-curl --timeout-seconds 180 --output-dir projects/new-service/draft
+```
+
+`--source-openapi` 是显式提供的上游接口定义，不是历史 MCP 配置。生成器按 cURL 的 POST 路径匹配，解析本地 `$ref`，保留字段描述、嵌套 `required`、枚举、默认值和范围约束；先校验所有样例，有错误则汇总报错且不写草稿。运行时对注入后的完整 body 再做一次上游 Schema 校验。外部/循环引用及未绑定的 query/path/cookie 参数明确拒绝，不自动抓取或丢弃。仅支持 OpenAPI 3.1。
+
+`--no-auth-curl` 明确表示不调用换 Token 接口，适用于无需鉴权或固定凭据。固定 Bearer 鉴权在源 cURL 写 `-H 'Authorization: Bearer ${env.API_TOKEN}'`，由 `.env` 提供值；不会要求虚构 auth cURL。若存在同名 auth cURL 或 `${token}`，该选项会报冲突。`--timeout-seconds` 设置整次调用期限（包括鉴权，最大 300 秒）；不指定时使用运行器默认 30 秒。
+
+完整接入和本次验证见 `projects/ai-sales-trainer/README.md`。生成结果可直接用于 `server.py` 和 `probe.py`，不要求改名或搬动文件。
+
+未提供上游契约时，生成后需要人工完成：
 
 1. 检查字段类型，补充描述、必填项、默认值、枚举和业务限制。单个样例不能推断这些含义，草稿不设置字段 `required/default/enum`；`null`、空数组和空对象会提示补充实际结构。
 2. 检查从 cURL 占位符生成的 `inject_body` 和已移除的参数。普通样例值不会自动成为默认值，也不会自动猜测哪些字段需要隐藏。例如固定 `source` 可在源 cURL 中写成 `${env.FAQ_SOURCE}`，在 `.env` 填写 `FAQ_SOURCE=askbob`；或在采用草稿时明确移入 YAML 的固定注入规则。
-3. 已自动关联的鉴权无需重复填写；对剩余 `auth: 待填写` 改为 `{curl: auth_curls/xxx.txt, token_path: /access_token}` 或实际的 `脚本.py:函数名`；只有确认无需鉴权时才改为 `null`。原 cURL 的 Token、Cookie、用户名密码不会复制到草稿，也不能用于推断 Token 获取与刷新逻辑。未填写鉴权的草稿无法通过启动检查。
+3. 已自动关联的鉴权无需重复填写；对剩余 `auth: 待填写` 改为 `{curl: auth_curls/xxx.txt, token_path: /access_token}` 或实际的 `脚本.py:函数名`；无需获取 Token（匿名访问或直接使用环境变量中的固定凭据）时设为 `null`，可通过 `--no-auth-curl` 自动生成。原 cURL 的 Token、Cookie、用户名密码不会复制到草稿，也不能用于推断 Token 获取与刷新逻辑。未填写鉴权的草稿无法通过启动检查。
 4. 新项目检查完成后，将两份草稿采用为项目目录中的 `openapi.json`、`config.local.yaml`，并把 YAML 的 `openapi` 改成 `openapi.json`。已有项目则只合入需要的操作，保留正式描述和配置。鉴权 cURL 或脚本放在同一项目目录内，路径相对于 YAML 解析。
 5. 在 `.env` 指定所采用的 YAML，填写身份和凭据，执行 `server.py --check`。这只验证配置和工具注册，不请求鉴权或业务接口；还需通过 MCP 用原 cURL 的业务样例调用，核对实际请求和业务响应。不能把外层 `code: 0` 或 MCP 非错误状态直接当成业务成功。
 
@@ -216,6 +273,8 @@ curls/tool_name.txt
 **脚本只解析文本，不执行 shell、不发请求、不读取 `@file`。** 真实 URL 只写入 YAML，OpenAPI 保持内部占位地址。含 `${token}` 或 `${env.NAME}` 等显式占位符的 Header 会保留到 YAML 的 `headers`；body 中显式占位符所在字段会移到 `inject_body`，不暴露给模型。含占位符的数组作为一个整体注入。普通 Header、Cookie、现成凭据及网络选项不会导入，超时按需要填写。原始 cURL 可能包含真实凭据，请使用脱敏样例。
 
 当前不支持单个文件内多条 cURL、查询串、表单、文件上传、GET/path 参数、shell 变量展开、管道和 PowerShell/cmd 引号语法。未知选项或不支持的输入会明确报错，不忽略后继续生成。请求 body 不能推断响应结构；未声明 Content-Type 时需确认接口是否接受 JSON，明确声明非 JSON 类型时拒绝生成。
+
+业务响应支持 JSON 和有限的 SSE：根据上游 `Content-Type: text/event-stream`，使用 HTTP 库的标准解析器，在连接结束后返回 `events` 列表（event/data/id），JSON 格式的 data 会解析为对象。保留事件顺序和错误，不按业务字段拼接文本；这不是 MCP 增量输出。总响应仍限制 1 MB，并受调用超时限制；长连接不结束将超时。鉴权接口仍只接受 JSON。自检会检查 SSE 数据中的错误码及 `error` 事件，但不推断业务专属的完成事件。
 
 解析使用 Python 标准库 `shlex/argparse`，Schema 推断使用 [GenSON](https://github.com/wolverdude/GenSON)。cURL 参数语义参考 [官方手册](https://curl.se/docs/manpage.html)。
 

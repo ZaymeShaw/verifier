@@ -39,6 +39,12 @@ def main_verdict(results: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
     if truth.get("status") in ("failed", "blocked"):
         # 开了核事实却没跑成：不能当成"没开"放过（judge.md §3.1 规则 0）。
         return None
+    crit = by_type.get("criteria") or {}
+    if crit.get("status") in ("failed", "blocked"):
+        return None
+    crit_out = _output(crit) if crit.get("status") == "succeeded" else {}
+    crit_verdict = crit_out.get("verdict") if crit_out.get("verdict") in ("达标", "没达标", "判不了") else None
+    crit_reason = str(crit_out.get("reason") or "").strip()
     claims_checked = truth.get("status") == "succeeded"
     carry = by_type.get("carryability") or {}
     placements = {p.get("expectation_id"): p for p in _output(carry).get("placements") or []
@@ -62,6 +68,17 @@ def main_verdict(results: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
                    "claims_checked": claims_checked}
 
     def done(verdict: str, basis: str, **extra: Any) -> dict[str, Any]:
+        if crit_verdict is not None:
+            extra = {**extra, "criteria_verdict": crit_verdict}
+            if crit_verdict == "没达标":
+                verdict = NOT_DONE
+                basis = f"{basis}；单题标准没达标（{crit_reason}）"
+            elif crit_verdict == "判不了":
+                if verdict == DONE:
+                    verdict = UNSURE
+                basis = f"{basis}；单题标准判不了（{crit_reason}）"
+            else:
+                basis = f"{basis}；单题标准达标"
         note = f"；待定项没达到：{'、'.join(pending)}（挡不挡看这次错成什么样，做成 / 没做成都可）" if pending else ""
         return {"verdict": verdict, "basis": basis + note, "composition": {**composition, **extra}}
 

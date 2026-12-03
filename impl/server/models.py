@@ -124,6 +124,8 @@ class MaterialDeleteRequest(ApiRequest):
 class CapabilitySaveRequest(ApiRequest):
     name: Optional[str] = None
     entry: Optional[Dict[str, Any]] = None
+    create_only: bool = False
+    copy_cases_from: Optional[str] = None
 
 
 class CapabilityDeleteRequest(ApiRequest):

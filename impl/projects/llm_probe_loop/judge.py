@@ -40,30 +40,36 @@ MAIN_AXIS_SOURCE = "main_axis_source"
 
 
 def _main_axis_result(judge, trace: RunTrace) -> JudgeResult:
-    """无 trace 且启用主轴框：跑该预设全部框，主结论取扩展轴主轴（fulfillment）的输出。
+    """无 trace 且启用主轴框（fulfillment 或 ranking）：跑该预设全部框，主结论取主轴输出。
 
     报告挂到 trace 上，判后 pass（run_for_trace）直接拿走，不重跑。主轴或其启用了的上游（知识查证、
-    真实性）没成功 → 整案执行失败，不降级照判（spec/adapter/main-axis-switch-plan-20261018.md §3.1、§5）。
+    真实性、候选切分等）没成功 → 整案执行失败，不降级照判（spec/adapter/main-axis-switch-plan-20261018.md §3.1、§5）。
     """
-    from impl.projects.llm_probe_loop.eval_axes import MAIN_AXIS, build_report, main_axis_upstream
+    from impl.projects.llm_probe_loop.eval_axes import MAIN_AXIS, RANKING_AXIS, build_report, main_axis_upstream
     from impl.projects.llm_probe_loop.eval_axes.common import STATUS_FAILED, STATUS_SUCCEEDED
 
     if hasattr(trace, "_pending_process_report"):
         delattr(trace, "_pending_process_report")
     report = build_report(judge.spec, trace)
     trace._pending_process_report = report
+    by_type = {r.get("type_id"): r for r in report["results"]}
+    if report.get("axes"):
+        root_types = {a.get("type") for a in report["axes"] if not a.get("scope")}
+        primary = RANKING_AXIS if (RANKING_AXIS in root_types and MAIN_AXIS not in root_types) else MAIN_AXIS
+    else:
+        primary = RANKING_AXIS if (RANKING_AXIS in by_type and MAIN_AXIS not in by_type) else MAIN_AXIS
     if report.get("business_failure"):
         # 命中场景登记的错误码：运行失败、不出结论（demand/main_axis.md §3.6）。
         return JudgeResult(trace_id=trace.trace_id, project_id=trace.project_id, overall_fulfillment={"status": "not_evaluable"},
                            reasoning_summary="被测系统调用失败，不出结论：" + report["business_failure"],
                            # 用现有的执行失败标记：表格与汇总按"运行失败"处理、不进统计，"补跑执行失败"能挑出来重跑。
                            evidence=["evaluation_execution_failed", "business_call_failed",
-                                     {"kind": MAIN_AXIS_SOURCE, "value": "eval_axes." + MAIN_AXIS}])
-    by_type = {r.get("type_id"): r for r in report["results"]}
-    main = by_type.get(MAIN_AXIS) or {"type_id": MAIN_AXIS, "status": "missing"}
-    # 主轴本身必须成功；上游只在预设启用了且确实跑了（没被判不适用）时才要求成功。
+                                     {"kind": MAIN_AXIS_SOURCE, "value": "eval_axes." + primary}])
+    main = by_type.get(primary) or {"type_id": primary, "status": "missing"}
+    # 主轴本身必须成功；上游及已启用的达标轴只在预设启用了且确实跑了（没被判不适用）时才要求成功。
+    must_succeed = set(main_axis_upstream(primary)) | ({"criteria"} if primary == MAIN_AXIS else set())
     broken = ([main] if main.get("status") != STATUS_SUCCEEDED else []) + [
-        by_type[t] for t in sorted(main_axis_upstream())
+        by_type[t] for t in sorted(must_succeed)
         if t in by_type and by_type[t].get("status") == STATUS_FAILED]
     if broken:
         detail = "；".join(f"{r.get('title') or r.get('type_id')}：{r.get('status')} {str(r.get('error') or '')[:300]}".strip() for r in broken)
@@ -71,12 +77,66 @@ def _main_axis_result(judge, trace: RunTrace) -> JudgeResult:
             trace_id=trace.trace_id, project_id=trace.project_id,
             overall_fulfillment={"status": "not_evaluable"},
             reasoning_summary="主轴或其依赖的评估轴没有成功，整案阻断：" + detail,
-            evidence=["evaluation_execution_failed", {"kind": MAIN_AXIS_SOURCE, "value": "eval_axes." + MAIN_AXIS}],
+            evidence=["evaluation_execution_failed", {"kind": MAIN_AXIS_SOURCE, "value": "eval_axes." + primary}],
         )
+    if primary == RANKING_AXIS:
+        r_out = main.get("output") if isinstance(main.get("output"), dict) else {}
+        verdict = str(r_out.get("verdict") or "")
+        status = "not_evaluable" if verdict == "判不了" else "fulfilled"
+        order_expr = " > ".join(" = ".join(t) for t in (r_out.get("ranking") or []) if isinstance(t, list))
+        win_basis = str(r_out.get("win_basis") or "")
+        tag = f"{verdict} · {order_expr} ({win_basis})" if order_expr else verdict
+        summary = f"[对比结论: {tag}] {str(r_out.get('reason') or '').strip()}".strip()
+        exp_id = "blind_ranking"
+        return normalize_judge_result({
+            "trace_id": trace.trace_id,
+            "project_id": trace.project_id,
+            "business_expectations": [{
+                "expectation_id": exp_id,
+                "blocking": True,
+                "expected_outcome": "完成多候选盲测水位核定与对比排序",
+            }],
+            "fulfillment_assessments": [{
+                "expectation_id": exp_id,
+                "status": status,
+                "actual_evidence": [order_expr] if order_expr else [],
+                "downstream_impact": summary,
+            }],
+            "overall_fulfillment": {"status": status, "blocking_expectations": [exp_id]},
+            "reasoning_summary": summary,
+            "evidence": [{"kind": MAIN_AXIS_SOURCE, "value": "eval_axes." + RANKING_AXIS}],
+        })
     # 判官结果只收它自己的字段；兑现轴的其余输出（期望来源、是否核了事实）留在轴结果里。
     keep = {f.name for f in fields(JudgeResult)}
     output = {k: v for k, v in (main.get("output") or {}).items() if k in keep}
     result = normalize_judge_result({**output, "trace_id": trace.trace_id, "project_id": trace.project_id})
+    crit = by_type.get("criteria") or {}
+    crit_out = crit.get("output") if crit.get("status") == STATUS_SUCCEEDED and isinstance(crit.get("output"), dict) else {}
+    crit_items = crit_out.get("items") or []
+    if crit_items:
+        from impl.core.judge import ensure_business_expectation
+        from impl.core.schema import FulfillmentAssessment
+
+        status_map = {"达到": "fulfilled", "没达到": "not_fulfilled", "判不了": "not_evaluable"}
+        assessments = list(result.fulfillment_assessments or [])
+        for item in crit_items:
+            exp_id = f"criteria:{item['criterion_id']}"
+            ensure_business_expectation(
+                result, exp_id, blocking=bool(item.get("blocking", True)),
+                expected_outcome=str(item.get("statement") or ""),
+                acceptance_criteria=[str(item.get("criterion_quote") or "")],
+                downstream_consumer="case_criteria",
+            )
+            assessments.append(FulfillmentAssessment(
+                expectation_id=exp_id,
+                status=status_map.get(str(item.get("verdict") or ""), "not_evaluable"),
+                actual_evidence=list(item.get("evidence") or []),
+                downstream_impact=str(item.get("reason") or ""),
+            ))
+        result.fulfillment_assessments = assessments
+        crit_reason = str(crit_out.get("reason") or "").strip()
+        if crit_reason:
+            result.reasoning_summary = f"{result.reasoning_summary}；[单题标准] {crit_reason}".strip("；")
     result.evidence = [*(result.evidence or []), {"kind": MAIN_AXIS_SOURCE, "value": "eval_axes." + MAIN_AXIS}]
     return result
 
@@ -91,7 +151,7 @@ class ProcessJudgeExecution:
             return _main_axis_result(judge, trace)
         return JudgeResult(
             trace_id=trace.trace_id, project_id=trace.project_id, overall_fulfillment={"status": "not_evaluable"},
-            reasoning_summary="场景没有启用兑现（fulfillment），llm_probe_loop 不出主结论；请在场景里开兑现及其依赖的轴。",
+            reasoning_summary="场景没有启用兑现（fulfillment）或对比排序（ranking），llm_probe_loop 不出主结论；请在场景里启用主轴及其依赖轴。",
             evidence=["evaluation_execution_failed", {"kind": MAIN_AXIS_SOURCE, "value": "eval_axes." + MAIN_AXIS}])
 
 

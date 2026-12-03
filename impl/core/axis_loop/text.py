@@ -48,3 +48,88 @@ def leaves(value: Any) -> list[str]:
 
 def quote_in_value(quote: str, value: Any) -> bool:
     return any(quote_in_text(quote, leaf) for leaf in leaves(value))
+
+
+def _cond_summary(cond: Mapping[str, Any]) -> str:
+    parts = []
+    for k, v in (cond.get("properties") or {}).items():
+        if not isinstance(v, Mapping):
+            continue
+        if "const" in v:
+            parts.append(f"{k}={json.dumps(v['const'], ensure_ascii=False)}")
+        elif "enum" in v:
+            vals = " | ".join(json.dumps(x, ensure_ascii=False) for x in v["enum"])
+            parts.append(f"{k} 取 {vals}")
+        elif "maxItems" in v:
+            parts.append(f"{k} 最多 {v['maxItems']} 项")
+        elif "minItems" in v:
+            parts.append(f"{k} 至少 {v['minItems']} 项")
+    return "，".join(parts)
+
+
+def _field_comment(node: Mapping[str, Any]) -> str:
+    parts: list[str] = []
+    if node.get("description"):
+        parts.append(str(node["description"]))
+    if node.get("type") == "array":
+        if node.get("minItems"):
+            parts.append(f"至少 {node['minItems']} 项")
+        if node.get("maxItems") is not None:
+            parts.append(f"最多 {node['maxItems']} 项")
+        items = node.get("items")
+        if isinstance(items, Mapping) and items.get("type") != "object":
+            if items.get("description"):
+                parts.append(str(items["description"]))
+            if items.get("minItems"):
+                parts.append(f"至少 {items['minItems']} 项")
+    if node.get("pattern") and not node.get("description"):
+        parts.append(f"格式匹配 {node['pattern']}")
+    return "；".join(parts)
+
+
+def _render_type(node: Mapping[str, Any], indent: int) -> str:
+    if "const" in node:
+        return json.dumps(node["const"], ensure_ascii=False)
+    if "enum" in node:
+        return " | ".join(json.dumps(x, ensure_ascii=False) for x in node["enum"])
+    t = node.get("type")
+    if t == "object" and "properties" in node:
+        return render_baml_schema(node, indent)
+    if t == "array":
+        items = node.get("items") if isinstance(node.get("items"), Mapping) else {}
+        inner = _render_type(items, indent)
+        if items.get("type") == "object" and "properties" in items:
+            return f"{inner}[]"
+        return f"({inner})[]" if " | " in inner else f"{inner}[]"
+    if isinstance(t, list):
+        return " | ".join(str(x) for x in t)
+    return str(t or "any")
+
+
+def render_baml_schema(schema: Mapping[str, Any], indent: int = 0) -> str:
+    """把 JSON Schema 渲染为 BAML/TypeScript 接口风格类型描述（避免模型把 properties/items 抄进 payload）。"""
+    pad = "  " * indent
+    if schema.get("type") == "object" and "properties" in schema:
+        props = schema.get("properties") or {}
+        if not props:
+            return "{}"
+        req = set(schema.get("required") or [])
+        lines = ["{"]
+        if schema.get("additionalProperties") is False and indent == 0:
+            lines.append(f"{pad}  // 仅限以下字段，不可添加未定义字段")
+        for rule in schema.get("allOf") or []:
+            if isinstance(rule, Mapping) and "if" in rule and "then" in rule:
+                w, th = _cond_summary(rule["if"]), _cond_summary(rule["then"])
+                if w and th:
+                    lines.append(f"{pad}  // 约束：当 {w} 时，{th}")
+        for k, v in props.items():
+            v_map = v if isinstance(v, Mapping) else {}
+            opt = "" if k in req else "?"
+            desc = _field_comment(v_map)
+            if desc:
+                lines.append(f"{pad}  // {desc}")
+            lines.append(f"{pad}  {k}{opt}: {_render_type(v_map, indent + 1)},")
+        lines.append(f"{pad}}}")
+        return "\n".join(lines)
+    return _render_type(schema, indent)
+

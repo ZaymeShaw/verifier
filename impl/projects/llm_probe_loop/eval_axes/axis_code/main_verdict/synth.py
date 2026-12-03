@@ -10,5 +10,8 @@ def synthesize(view):
     carry = view.materials.get("result.carryability")
     if carry is not None:  # 承载性只在兑现没做成时出现；没出现 / 没开时为 None
         results.append({"type_id": "carryability", "status": "succeeded", "output": carry})
+    criteria = view.materials.get("result.criteria")
+    if criteria is not None:
+        results.append({"type_id": "criteria", "status": "succeeded", "output": criteria})
     verdict = main_verdict(results)
     return {"verdict": verdict["verdict"], "reason": verdict["basis"], "composition": verdict["composition"]}

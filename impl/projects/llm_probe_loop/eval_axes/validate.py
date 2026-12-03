@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from impl.core.axis_loop.validate import check_definitions, check_scenario, scenario_warnings
@@ -13,9 +13,13 @@ from impl.core.capability_store import load_capability_map
 
 from .materials import registry as material_registry
 from .registry import PROJECT, definitions
-from .sources import selected_categories, validate_source_capability, validate_source_refs
+from .sources import (
+    load_case_criteria_source, load_case_outputs_source,
+    selected_categories, validate_source_capability, validate_source_refs,
+)
 
 MAX_DESCRIPTION_CHARS = 20000
+CRITERIA_MATERIAL = "case.criteria"
 
 
 @dataclass(frozen=True)
@@ -23,6 +27,7 @@ class ScenarioAxes:
     enabled: list[str]            # 按场景框顺序
     notes: dict[str, str]         # 轴 id → 框描述（原文）
     warnings: tuple[str, ...] = ()
+    scopes: dict[str, str] = field(default_factory=dict)  # 启用轴 id → 绑定的子 scope 名
 
 
 def parse_axes(raw: Any, *, owner: str = "axes") -> list[dict[str, Any]]:
@@ -43,13 +48,21 @@ def parse_axes(raw: Any, *, owner: str = "axes") -> list[dict[str, Any]]:
             raise ValueError(f"{label}.enabled 必须是布尔值、description 必须是字符串")
         if len(item.get("description", "")) > MAX_DESCRIPTION_CHARS:
             raise ValueError(f"{label}.description 超过 {MAX_DESCRIPTION_CHARS} 字")
-        out.append({"type": str(item["type"]), "enabled": bool(item.get("enabled")), "description": str(item.get("description") or "")})
+        raw_scope = item.get("scope", "")
+        if raw_scope is not None and not isinstance(raw_scope, str):
+            raise ValueError(f"{label}.scope 必须是字符串")
+        scope = str(raw_scope or "").strip()
+        box: dict[str, Any] = {"type": str(item["type"]), "enabled": bool(item.get("enabled")), "description": str(item.get("description") or "")}
+        if scope:
+            box["scope"] = scope
+        out.append(box)
     return out
 
 
 def scenario_axes(entry: Mapping[str, Any], *, owner: str) -> ScenarioAxes:
     boxes = parse_axes(entry.get("axes"), owner=f"{owner}.axes")
-    return ScenarioAxes([b["type"] for b in boxes if b["enabled"]], {b["type"]: b["description"] for b in boxes})
+    scopes = {b["type"]: b["scope"] for b in boxes if b["enabled"] and b.get("scope")}
+    return ScenarioAxes([b["type"] for b in boxes if b["enabled"]], {b["type"]: b["description"] for b in boxes}, scopes=scopes)
 
 
 def validate_scenario_entry(entry: Mapping[str, Any], *, owner: str) -> ScenarioAxes:
@@ -72,7 +85,19 @@ def validate_scenario_entry(entry: Mapping[str, Any], *, owner: str) -> Scenario
     except (ValueError, KeyError) as exc:
         errors.append(f"信息源引用解析失败：{exc}")
         categories = set()
-    errors += check_scenario(defs, axes.enabled, categories)
+    errors += check_scenario(defs, axes.enabled, categories, axis_scopes=axes.scopes)
+    on_set = set(axes.enabled)
+    if "ranking" in on_set and axes.scopes.get("ranking"):
+        errors.append("ranking 是汇总对比轴，必须处于根级（无 scope）")
+    if "split_candidates" in on_set and axes.scopes.get("split_candidates"):
+        errors.append("split_candidates 必须处于根级（无 scope）")
+    if ("split_candidates" in on_set or "ranking" in on_set):
+        for k in axes.enabled:
+            if k != "split_candidates" and k in defs.axes and "case.deliveries" in defs.axes[k].materials:
+                if axes.scopes.get(k) != "per_candidate":
+                    errors.append(f"多候选对比场景下，直接读取交付的轴 {k} 必须设置 scope='per_candidate'（或关闭该轴）")
+    if "main_verdict" in on_set and axes.scopes.get("fulfillment"):
+        errors.append("fulfillment 处于子 scope 时，不能启用整题级 main_verdict")
     if entry.get("business_trace"):
         from impl.projects.llm_probe_loop.business_trace import propagation_headers
         try:
@@ -84,13 +109,40 @@ def validate_scenario_entry(entry: Mapping[str, Any], *, owner: str) -> Scenario
                 errors.append(f"service.headers 的 {', '.join(clash)} 由评测方按 trace 源自动生成，不要写")
         except ValueError as exc:
             errors.append(f"business_trace: {exc}")
+    criteria_sel = entry.get("case_criteria")
+    uses_criteria = [k for k in axes.enabled if k in defs.axes
+                     and any(m == CRITERIA_MATERIAL or m.startswith(CRITERIA_MATERIAL + ".") for m in defs.axes[k].materials)]
+    if criteria_sel:
+        if not isinstance(criteria_sel, Mapping) or set(criteria_sel) != {"source"} or not str(criteria_sel.get("source") or "").strip():
+            errors.append("case_criteria: 写成 {source: 单题标准源登记名}")
+        else:
+            try:
+                load_case_criteria_source(str(criteria_sel["source"]).strip())
+            except ValueError as exc:
+                errors.append(f"case_criteria: {exc}")
+    elif uses_criteria:
+        errors.append(f"{'、'.join(uses_criteria)} 需要选用 case_criteria 单题标准源，场景未选择")
+    outputs_sel = entry.get("case_outputs")
+    if outputs_sel is not None:
+        if not isinstance(outputs_sel, Mapping) or set(outputs_sel) != {"source"} or not str(outputs_sel.get("source") or "").strip():
+            errors.append("case_outputs: 写成 {source: 离线交付源登记名}")
+        else:
+            try:
+                load_case_outputs_source(str(outputs_sel["source"]).strip())
+            except ValueError as exc:
+                errors.append(f"case_outputs: {exc}")
+        if entry.get("from_trace"):
+            errors.append("case_outputs 与 from_trace 不能同时开启（离线交付源按 case_id 提供回答）")
     if errors:
         raise ValueError(f"{owner}: 评测轴配置无效：" + "；".join(errors))
     try:  # 选用看全部框（含没启用的）：选了信息源却没开用它的轴，要提醒
         selected = selected_categories(axes.notes.values())
     except (ValueError, KeyError):
         selected = categories
-    return ScenarioAxes(axes.enabled, axes.notes, tuple(scenario_warnings(defs, axes.enabled, selected)))
+    warnings = list(scenario_warnings(defs, axes.enabled, selected))
+    if criteria_sel and not uses_criteria:
+        warnings.append("场景选用了 case_criteria 单题标准源，但没有启用的轴用它")
+    return ScenarioAxes(axes.enabled, axes.notes, tuple(warnings), dict(axes.scopes))
 
 
 def load_scenario_axes(scenario_id: str) -> ScenarioAxes:

@@ -16,6 +16,7 @@ from impl.core.mock_protocol import ProjectMock
 from impl.core.session import SessionState, SessionTranslator, UserMessage
 from impl.projects.llm_probe_loop import from_trace as from_trace_turn
 from impl.projects.llm_probe_loop.capability import (
+    capability_case_outputs_selection,
     default_capability_ref,
     load_capability_map,
     mock_body,
@@ -83,6 +84,9 @@ class LlmProbeMock(SessionTranslator, ProjectMock):
             return UserMessage(type="text", text=from_trace_turn.user_text(from_trace_turn.fetch(request).get("request")))
         ref = str(request.get("capability_ref") or "").strip() or default_capability_ref()
         body = request.get("body") if isinstance(request.get("body"), dict) else {}
+        entry = load_capability_map().get(ref)
+        if capability_case_outputs_selection(ref) and not (isinstance(entry, dict) and isinstance(entry.get("mock_body"), dict)):
+            return UserMessage(type="text", text=from_trace_turn.user_text(body))
         path = template_slots(ref)["query"][0]
         messages = _message_list(path)
         if messages is None:

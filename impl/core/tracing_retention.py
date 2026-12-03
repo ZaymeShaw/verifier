@@ -56,7 +56,7 @@ def cleanup(runtime, ctl, *, database=None, dry_run=False):
     with log_lock(runtime, exclusive=True):
         with sqlite3.connect(f'file:{database}?mode=ro', uri=True) as db:
             rows = db.execute('SELECT job_id,owner_pid,status FROM current_batches').fetchall()
-        if any(status in ('pending', 'running') and _alive(pid) for _, pid, status in rows):
+        if any(status in ('pending', 'running', 'pausing') and _alive(pid) for _, pid, status in rows):
             return {'status': 'skipped', 'reason': 'a batch is running in this instance'}
         selection = workspace_trace_selection(database)
         # Older compact results discarded their identity. Do not guess by case name

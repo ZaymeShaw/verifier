@@ -96,7 +96,7 @@ def resolve_instance(port, *, repository_root=None, relay_start=None):
 
 def _seed(root, identity):
     """新实例的出厂数据：仓库 impl/data/ 下各项目目录（场景、登记、资料）拷一份，之后各自维护。
-    评测轴定义与脚本属于 impl/projects/ 项目代码，不进入实例数据。
+    评测轴定义与脚本属于 impl/projects/ 项目代码，离线 gold 基准不进入实例运行数据。
     运行期产物（context_store、sqlite、case_pools 等不在项目目录里的）不拷。"""
     source = root / 'impl/data'
     projects = {p.name for p in (root / 'impl/projects').iterdir() if p.is_dir()} if (root / 'impl/projects').is_dir() else set()
@@ -104,7 +104,7 @@ def _seed(root, identity):
     for item in sorted(source.iterdir()) if source.is_dir() else ():
         if item.is_dir() and item.name in projects:
             shutil.copytree(item, target / item.name,
-                            ignore=shutil.ignore_patterns('__pycache__', '.DS_Store', '*.bak*', '*.tmp'))
+                            ignore=shutil.ignore_patterns('__pycache__', '.DS_Store', '*.bak*', '*.tmp', 'gold'))
 
 
 @contextmanager
